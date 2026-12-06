@@ -162,9 +162,27 @@
  width: 100%;
  height: 100%;
  aspect-ratio: auto;
+ container-type: size;
  --scene-fade: linear-gradient(transparent, #000 11%, #000 96%, transparent);
 }
+.garland-exchange .film::after {
+ /* Follow the fitted illustration so the fade stays on the same patch of floor. */
+ --art-width: max(100cqw, calc(100cqh * 468 / 832));
+ --art-right: calc((100cqw - var(--art-width)) / 2);
+ content: "";
+ position: absolute;
+ right: calc(var(--art-right) + var(--art-width) * .167);
+ bottom: calc(var(--art-width) * .163);
+ width: calc(var(--art-width) * .14);
+ aspect-ratio: 1;
+ translate: 50% 50%;
+ background: radial-gradient(ellipse closest-side, #e1bd99 24%, #e1bd99df 43%, #e1bd9966 69%, #e1bd9900);
+}
 @media (min-width: 701px) {
+ .garland-exchange .film::after {
+  --art-width: min(48vw, 57svh);
+  --art-right: clamp(6vw, calc(26vw - 145px), 16vw);
+ }
  .garland-exchange .world-poster {
   inset: auto clamp(6vw, calc(26vw - 145px), 16vw) 0 auto;
   height: auto;
@@ -179,6 +197,7 @@
 }
 @media (max-width: 700px) and (min-aspect-ratio: 3/5) {
  .garland-exchange .world-poster img { object-fit: contain; }
+ .garland-exchange .film::after { --art-width: min(100cqw, calc(100cqh * 468 / 832)); }
 }
 
 .celebrations {

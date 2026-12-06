@@ -30,8 +30,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   let previewBusy = false;
   const scene = stage.closest('.scene');
   const isChapter = stage.dataset.world === 'chapter';
-  const actionAnchor = Number(stage.dataset.actionAnchor);
-  const artImage = actionAnchor > 0 ? stage.querySelector('.world-poster img') : null;
+  const artImage = layered ? stage.querySelector('.world-poster img') : null;
   let config, playhead, epoch = 0, active = false, raf = 0, last = 0;
   let target = 0, width = 0, height = 0, lastWidth = innerWidth, direction = 1;
   let imageLayout;
@@ -53,8 +52,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       const fittedWidth = sourceWidth * scale, fittedHeight = sourceHeight * scale;
       const x = art.left - rect.left + (art.width - fittedWidth) / 2;
       const y = art.bottom - rect.top - fittedHeight;
-      imageLayout = {x:x/rect.width, y:y/rect.height, w:fittedWidth/rect.width, h:fittedHeight/rect.height,
-        actionOffset:y+fittedHeight*actionAnchor};
+      imageLayout = {x:x/rect.width, y:y/rect.height, w:fittedWidth/rect.width, h:fittedHeight/rect.height};
     }
     stage.style.setProperty('--world-inset', Math.max(0, (rect.height - rect.width * 16 / 9) / 2) + 'px');
     if (canvas.width !== width || canvas.height !== height) {
@@ -71,10 +69,11 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       target = range-scrollY < 1 ? 1 : scrollY < .5 ? 0 : clamp(scrollY/range);
     } else {
       const rect = scene.getBoundingClientRect();
-      if (isChapter && imageLayout && config?.plate) {
-        // Use the exchange inside the fitted image as the start point, not the section edge.
-        const actionY = stage.getBoundingClientRect().top + imageLayout.actionOffset;
-        target = clamp((innerHeight * .52 - actionY) / (innerHeight * .92));
+      if (isChapter && layered) {
+        // Hold the opening frame until the chapter's top reaches mid-screen.
+        const start = innerHeight / 2;
+        const scrollDistance = Math.min(innerHeight * .92, start + rect.height);
+        target = scrollDistance > 0 ? clamp((start - rect.top) / scrollDistance) : 0;
       } else if (isChapter) {
         // Play the exchange while its lower-right action is still in view.
         const lead = innerHeight * .08;
@@ -281,7 +280,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       if (generation !== epoch || preference.matches) return;
       config = phone.matches ? manifest.mobile : manifest.desktop;
       measure(); needsPaint = true; update();
-      playhead = new FramePlayhead(config.frames, previousPosition ?? (actionAnchor > 0 ? target : initialTarget)*(config.frames-1));
+      playhead = new FramePlayhead(config.frames, previousPosition ?? (layered ? target : initialTarget)*(config.frames-1));
       available(playhead.position); schedule();
     } catch {/* The local poster remains if the film cannot load. */}
   }
