@@ -1,1 +1,10 @@
-export class FramePlayhead{constructor(t,a=0){this.end=Math.max(0,t-1),this.position=this.clamp(a)}clamp(t){return Math.max(0,Math.min(this.end,t))}next(t){return this.clamp(t)}commit(t){this.position=this.clamp(t)}}
+// Scroll position is the film position. No frame queue or trailing inertia.
+export class FramePlayhead {
+  constructor(frames, position = 0) {
+    this.end = Math.max(0, frames - 1);
+    this.position = this.clamp(position);
+  }
+  clamp(position) { return Math.max(0, Math.min(this.end, position)); }
+  next(destination) { return this.clamp(destination); }
+  commit(position) { this.position = this.clamp(position); }
+}

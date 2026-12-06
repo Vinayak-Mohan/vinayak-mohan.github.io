@@ -155,6 +155,32 @@
   radial-gradient(ellipse 39% 64% at 5% 50%, var(--paper), #eddfc5c7 54%, transparent);
 }
 
+.garland-exchange .world-painted .world-poster { opacity: 1; }
+.garland-exchange .world-poster img { object-fit: cover; object-position: center bottom; }
+.garland-exchange .film {
+ inset: 0;
+ width: 100%;
+ height: 100%;
+ aspect-ratio: auto;
+ --scene-fade: linear-gradient(transparent, #000 11%, #000 96%, transparent);
+}
+@media (min-width: 701px) {
+ .garland-exchange .world-poster {
+  inset: auto clamp(6vw, calc(26vw - 145px), 16vw) 0 auto;
+  height: auto;
+  width: min(48vw, 57svh);
+  aspect-ratio: 9 / 16;
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+ }
+ .garland-exchange .world-poster img { object-fit: contain; }
+ .garland-exchange .film-wash {
+  background: linear-gradient(180deg, var(--paper), transparent 12%, transparent 94%, var(--paper));
+ }
+}
+@media (max-width: 700px) and (min-aspect-ratio: 3/5) {
+ .garland-exchange .world-poster img { object-fit: contain; }
+}
+
 .celebrations {
  align-items: center;
  min-height: 80svh;
@@ -309,14 +335,6 @@
  .garland-story { padding-top: clamp(22px, 5svh, 56px); }
  .garland-story .light-copy h2 { font-size: clamp(32px, min(11vw, 6.2svh), 50px); }
  .garland-story .light-copy > p:last-child { margin-top: 8px; }
- .garland-story .film {
-  inset: auto 0 0;
-  width: min(100%, 51svh);
-  aspect-ratio: 9 / 16;
-  margin-inline: auto;
-  mask-image: var(--scene-fade), linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
-  mask-composite: intersect;
- }
  .celebrations { padding-block: 22px; }
  .celebrations-inner { gap: 13px; }
  .celebrations .event-grid .event { padding-block: 17px; gap: 10px 8px; }
@@ -325,6 +343,95 @@
 
 @media (max-width: 360px) and (max-height: 740px) {
  .celebrations h2 { font-size: 34px; }
+}
+
+.letter.lotus-terrace {
+ grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+ min-height: 94svh;
+ gap: clamp(22px, 5vw, 74px);
+ padding: clamp(30px, 7svh, 72px) max(8vw, calc((100vw - 1240px) / 2));
+ background: var(--paper);
+}
+.lotus-terrace::before { content: none; }
+.terrace-landscape, .terrace-light, .terrace-frangipani, .terrace-uruli { position: absolute; pointer-events: none; }
+.terrace-landscape { inset: -17% 0; z-index: -3; }
+.terrace-landscape img { width: 100%; height: 100%; object-fit: cover; object-position: 66% center; }
+.terrace-light {
+ inset: 0;
+ z-index: -2;
+ background:
+  linear-gradient(180deg, var(--paper), #eddfc5a0 7%, transparent 22%, transparent 82%, var(--paper)),
+  linear-gradient(90deg, #f3e4cfe8, #f3e4cfaa 37%, transparent 65%);
+}
+.lotus-terrace .letter-copy { max-width: 410px; justify-self: start; color: #542c29; }
+.lotus-terrace .letter-copy h2 { font-size: clamp(54px, 6vw, 96px); }
+.lotus-terrace .letter-copy p { max-width: 34ch; line-height: 1.56; }
+.lotus-terrace .letter-rule { margin-block: 18px; }
+.lotus-terrace .letter-couple { width: 100%; max-width: none; height: min(72svh, 740px); }
+.lotus-terrace .letter-couple img { height: 100%; object-fit: contain; object-position: center bottom; }
+.lotus-terrace .letter-couple::after { left: 29%; right: 28%; bottom: 0; height: 3%; }
+.terrace-frangipani {
+ z-index: 0;
+ width: clamp(168px, 24vw, 380px);
+ height: auto;
+ top: 6%;
+ right: -4%;
+ rotate: -8deg;
+}
+.terrace-uruli {
+ z-index: 4;
+ width: clamp(107px, 17vw, 244px);
+ height: auto;
+ right: 6%;
+ bottom: 8%;
+}
+
+@media (max-width: 700px) {
+ .letter.lotus-terrace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 100svh;
+  min-height: 100lvh;
+  justify-items: center;
+  gap: clamp(12px, 2.5svh, 24px);
+  padding: clamp(32px, 7svh, 72px) 7vw clamp(26px, 6svh, 58px);
+ }
+ .lotus-terrace .letter-copy { justify-self: center; text-align: center; }
+ .lotus-terrace .letter-copy h2 { font-size: clamp(42px, min(13vw, 8.6svh), 64px); }
+ .lotus-terrace .letter-rule { margin: 11px auto; }
+ .lotus-terrace .letter-copy p:not(.eyebrow) { margin: 0 auto; font-size: clamp(14px, 3.8vw, 17px); line-height: 1.46; }
+ .lotus-terrace .letter-couple { align-self: center; height: min(55svh, 108vw, 520px); }
+ .lotus-terrace .letter-couple::after { left: 28%; right: 27%; }
+ .terrace-landscape img { object-position: 76% 72%; }
+ .terrace-light { background: linear-gradient(180deg, var(--paper), #f3e4cfee 15%, #f3e4cfba 33%, transparent 58%, transparent 83%, var(--paper)); }
+ .terrace-frangipani { width: clamp(96px, 34vw, 175px); top: 14%; right: -16%; opacity: .76; }
+ .terrace-uruli { width: clamp(80px, 27vw, 145px); right: 3%; bottom: 9%; }
+}
+
+@media (max-width: 700px) and (max-height: 690px) {
+ .letter.lotus-terrace { padding-top: clamp(25px, 5svh, 35px); gap: 20px; }
+ .lotus-terrace .letter-couple { align-self: end; height: min(47svh, 96vw); }
+ .terrace-frangipani { top: 9%; }
+ .terrace-uruli { bottom: 6%; }
+}
+
+@supports (animation-timeline: view()) {
+ @media (prefers-reduced-motion: no-preference) {
+  .terrace-landscape, .terrace-frangipani, .lotus-terrace .letter-couple, .terrace-uruli {
+   animation: terrace-parallax linear both;
+   animation-timeline: --scene;
+   animation-range: entry 0% exit 100%;
+  }
+  .terrace-landscape { --terrace-drift: 15svh; }
+  .terrace-frangipani { --terrace-drift: 9svh; }
+  .lotus-terrace .letter-couple { --terrace-drift: 5svh; }
+  .terrace-uruli { --terrace-drift: 1.5svh; }
+  @keyframes terrace-parallax {
+   from { translate: 0 calc(-1 * var(--terrace-drift)); }
+   to { translate: 0 var(--terrace-drift); }
+  }
+ }
 }
 
 /* The final illustration has independent architecture, portrait and flower layers. */

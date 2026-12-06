@@ -1,1 +1,66 @@
-window.bindInvitationHandle=({gate:r,button:t})=>{const c=r.querySelector(".gate-cinema"),h=r.querySelector(".gate-hint");let i=null,n=!1,d;const l=()=>{i=null,t.classList.remove("is-held"),t.style.setProperty("--grip",0),r.classList.contains("opening")||(h.textContent="Tap the handle, or slide right")},m=()=>{const e=matchMedia("(max-width:700px)").matches,s=c.getBoundingClientRect(),p=e?720:1280,o=e?1280:720,a=Math.max(s.width/p,s.height/o),x=s.width/2,f=(s.height-o*a)*(e?1:.8)+(e?686:386)*a,g=(e?270:176)*a,P=Math.max(48,(e?104:60)*a);r.style.setProperty("--handle-x",x+"px"),r.style.setProperty("--handle-y",f+"px"),r.style.setProperty("--handle-width",g+"px"),r.style.setProperty("--handle-height",P+"px"),l()};new ResizeObserver(m).observe(c),m(),t.addEventListener("click",e=>{n&&e.detail>0&&(e.preventDefault(),e.stopImmediatePropagation())},!0),t.addEventListener("pointerdown",e=>{t.disabled||e.button!==0||!e.isPrimary||(n=!1,clearTimeout(d),i={id:e.pointerId,x:e.clientX,y:e.clientY,progress:0,moved:!1},t.setPointerCapture(e.pointerId),t.classList.add("is-held"))}),t.addEventListener("pointermove",e=>{if(!i||e.pointerId!==i.id)return;const s=e.clientX-i.x;i.moved||=Math.hypot(s,e.clientY-i.y)>7,i.progress=Math.max(0,Math.min(1,s/Math.min(64,t.clientWidth*.35))),t.style.setProperty("--grip",i.progress),h.textContent=i.progress>=.75?"Release to open":"Slide right to unlock"});const y=(e,s)=>{if(!i||e.pointerId!==i.id)return;const p=!s&&i.moved&&i.progress>=.75,o=i.moved;l(),t.hasPointerCapture(e.pointerId)&&t.releasePointerCapture(e.pointerId),(o||s)&&(n=!0,clearTimeout(d),d=setTimeout(()=>n=!1,500)),p&&t.click()};t.addEventListener("pointerup",e=>y(e,!1)),t.addEventListener("pointercancel",e=>y(e,!0)),t.addEventListener("lostpointercapture",l)};
+// The hit area follows the photographed latch through the same object-fit crop.
+(() => {
+  window.bindInvitationHandle=({gate,button})=>{
+    const cinema=gate.querySelector('.gate-cinema');
+    const hint=gate.querySelector('.gate-hint');
+    let gesture=null,suppressClick=false,suppressTimer;
+    const reset=()=>{
+      gesture=null;
+      button.classList.remove('is-held');
+      button.style.setProperty('--grip',0);
+      if(!gate.classList.contains('opening'))hint.textContent='Tap the handle, or slide right';
+    };
+    const position=()=>{
+      const phone=matchMedia('(max-width:700px)').matches;
+      const r=cinema.getBoundingClientRect();
+      const iw=phone?720:1280,ih=phone?1280:720;
+      const scale=Math.max(r.width/iw,r.height/ih);
+      const x=r.width/2;
+      const y=(r.height-ih*scale)*(phone?1:.8)+(phone?686:386)*scale;
+      const width=(phone?270:176)*scale;
+      const height=Math.max(48,(phone?104:60)*scale);
+      gate.style.setProperty('--handle-x',x+'px');
+      gate.style.setProperty('--handle-y',y+'px');
+      gate.style.setProperty('--handle-width',width+'px');
+      gate.style.setProperty('--handle-height',height+'px');
+      reset();
+    };
+    new ResizeObserver(position).observe(cinema);
+    position();
+    button.addEventListener('click',event=>{
+      if(suppressClick && event.detail>0){event.preventDefault();event.stopImmediatePropagation();}
+    },true);
+    button.addEventListener('pointerdown',event=>{
+      if(button.disabled || event.button!==0 || !event.isPrimary)return;
+      suppressClick=false;
+      clearTimeout(suppressTimer);
+      gesture={id:event.pointerId,x:event.clientX,y:event.clientY,progress:0,moved:false};
+      button.setPointerCapture(event.pointerId);
+      button.classList.add('is-held');
+    });
+    button.addEventListener('pointermove',event=>{
+      if(!gesture || event.pointerId!==gesture.id)return;
+      const dx=event.clientX-gesture.x;
+      gesture.moved ||= Math.hypot(dx,event.clientY-gesture.y)>7;
+      gesture.progress=Math.max(0,Math.min(1,dx/Math.min(64,button.clientWidth*.35)));
+      button.style.setProperty('--grip',gesture.progress);
+      hint.textContent=gesture.progress>=.75?'Release to open':'Slide right to unlock';
+    });
+    const release=(event,cancelled)=>{
+      if(!gesture || event.pointerId!==gesture.id)return;
+      const commit=!cancelled && gesture.moved && gesture.progress>=.75;
+      const moved=gesture.moved;
+      reset();
+      if(button.hasPointerCapture(event.pointerId))button.releasePointerCapture(event.pointerId);
+      if(moved || cancelled){
+        suppressClick=true;
+        clearTimeout(suppressTimer);
+        suppressTimer=setTimeout(()=>suppressClick=false,500);
+      }
+      if(commit)button.click();
+    };
+    button.addEventListener('pointerup',event=>release(event,false));
+    button.addEventListener('pointercancel',event=>release(event,true));
+    button.addEventListener('lostpointercapture',reset);
+  };
+})();

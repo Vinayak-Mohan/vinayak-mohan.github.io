@@ -18,7 +18,8 @@ function manifestAt(url) {
 
 if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEach(stage => {
   const canvas = stage.querySelector('canvas');
-  const ctx = canvas?.getContext('2d', {alpha:false});
+  const layered = stage.hasAttribute('data-motion-plate');
+  const ctx = canvas?.getContext('2d', {alpha:layered});
   if (!ctx) return;
   const phone = matchMedia('(max-width:700px)');
   // Keep the small compressed film, rather than downloading the same atlas again
@@ -29,8 +30,11 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   let previewBusy = false;
   const scene = stage.closest('.scene');
   const isChapter = stage.dataset.world === 'chapter';
+  const actionAnchor = Number(stage.dataset.actionAnchor);
+  const artImage = actionAnchor > 0 ? stage.querySelector('.world-poster img') : null;
   let config, playhead, epoch = 0, active = false, raf = 0, last = 0;
   let target = 0, width = 0, height = 0, lastWidth = innerWidth, direction = 1;
+  let imageLayout;
   let needsPaint = true, retryTimer = 0, releaseTimer = 0;
   const schedule = () => {
     if (!raf && active && !document.hidden && !preference.matches) raf = requestAnimationFrame(paint);
@@ -40,6 +44,18 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     const ratio = Math.min(devicePixelRatio || 1, phone.matches && !isChapter ? 1.25 : 1.5);
     width = Math.max(1, Math.round(rect.width * ratio));
     height = Math.max(1, Math.round(rect.height * ratio));
+    if (artImage && config?.plate && rect.width && rect.height) {
+      // Match the poster and animated tiles to the same art-directed frame.
+      const art = artImage.getBoundingClientRect();
+      const {width: sourceWidth, height: sourceHeight} = config.plate;
+      const fit = getComputedStyle(artImage).objectFit === 'cover' ? Math.max : Math.min;
+      const scale = fit(art.width/sourceWidth, art.height/sourceHeight);
+      const fittedWidth = sourceWidth * scale, fittedHeight = sourceHeight * scale;
+      const x = art.left - rect.left + (art.width - fittedWidth) / 2;
+      const y = art.bottom - rect.top - fittedHeight;
+      imageLayout = {x:x/rect.width, y:y/rect.height, w:fittedWidth/rect.width, h:fittedHeight/rect.height,
+        actionOffset:y+fittedHeight*actionAnchor};
+    }
     stage.style.setProperty('--world-inset', Math.max(0, (rect.height - rect.width * 16 / 9) / 2) + 'px');
     if (canvas.width !== width || canvas.height !== height) {
       // Resizing clears an opaque canvas to black. Keep the poster visible until
@@ -55,7 +71,11 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       target = range-scrollY < 1 ? 1 : scrollY < .5 ? 0 : clamp(scrollY/range);
     } else {
       const rect = scene.getBoundingClientRect();
-      if (isChapter) {
+      if (isChapter && imageLayout && config?.plate) {
+        // Use the exchange inside the fitted image as the start point, not the section edge.
+        const actionY = stage.getBoundingClientRect().top + imageLayout.actionOffset;
+        target = clamp((innerHeight * .52 - actionY) / (innerHeight * .92));
+      } else if (isChapter) {
         // Play the exchange while its lower-right action is still in view.
         const lead = innerHeight * .08;
         target = clamp((lead - rect.top) / (lead + rect.height * .5));
@@ -90,7 +110,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     return task.promise;
   }
   async function warmPreviews() {
-    if (previewBusy || !config || !active || document.hidden || preference.matches || !('createImageBitmap' in window)) return;
+    if (layered || previewBusy || !config || !active || document.hidden || preference.matches || !('createImageBitmap' in window)) return;
     const current = Math.floor(target*(config.frames-1)/config.perSheet);
     const index = [...compressed.keys()].filter(index => !previews.has(index) && !previewFailures.has(index))
       .sort((a,b) => Math.abs(a-current)-Math.abs(b-current))[0];
@@ -180,12 +200,19 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     const tileWidth = detailed ? config.width : preview.width;
     const tileHeight = detailed ? config.height : preview.height;
     const local = frame % config.perSheet;
-    const scale = phone.matches ? Math.min(width/config.width, height/config.height) : Math.max(width/config.width, height/config.height);
-    const dw = config.width*scale, dh = config.height*scale;
+    const plate = config.plate;
+    const fullWidth = plate?.width ?? config.width, fullHeight = plate?.height ?? config.height;
+    const scale = (phone.matches || plate) ? Math.min(width/fullWidth, height/fullHeight) : Math.max(width/fullWidth, height/fullHeight);
+    const fittedWidth = imageLayout ? imageLayout.w*width : fullWidth*scale;
+    const fittedHeight = imageLayout ? imageLayout.h*height : fullHeight*scale;
+    const originX = imageLayout ? imageLayout.x*width : (width-fittedWidth)/2;
+    const originY = imageLayout ? imageLayout.y*height : (height-fittedHeight)/2;
+    const scaleX = fittedWidth/fullWidth, scaleY = fittedHeight/fullHeight;
+    const x = originX+(plate?.x ?? 0)*scaleX;
+    const y = originY+(plate?.y ?? 0)*scaleY;
     ctx.globalAlpha = alpha;
-    if (alpha === 1) {ctx.fillStyle = '#24101e'; ctx.fillRect(0,0,width,height);}
     ctx.drawImage(image, (local%config.columns)*tileWidth, Math.floor(local/config.columns)*tileHeight,
-      tileWidth, tileHeight, (width-dw)/2, (height-dh)/2, dw, dh);
+      tileWidth, tileHeight, x, y, config.width*scaleX, config.height*scaleY);
   }
   function paint(now) {
     raf = 0;
@@ -204,8 +231,20 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     if (ready && (needsPaint || proposed !== playhead.position)) {
       playhead.commit(proposed);
       const frame = Math.floor(proposed), blend = proposed-frame;
-      drawFrame(frame, 1);
-      if (blend > 0) drawFrame(Math.ceil(proposed), blend);
+      if (layered) {
+        ctx.clearRect(0,0,width,height);
+        drawFrame(frame, 1-blend);
+        if (blend > 0) {
+          // Add the two weighted transparent frames over the permanent cloth plate.
+          ctx.globalCompositeOperation = 'lighter';
+          drawFrame(frame+1, blend);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+      } else {
+        ctx.fillStyle = '#24101e'; ctx.fillRect(0,0,width,height);
+        drawFrame(frame, 1);
+        if (blend > 0) drawFrame(frame+1, blend);
+      }
       ctx.globalAlpha = 1;
       needsPaint = false;
       stage.classList.add('world-painted'); canvas.dataset.frame = String(frame);
@@ -229,7 +268,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     downloads.forEach(task => task.controller.abort()); downloads.clear(); compressed.clear();
     previews.forEach(preview => close(preview.image)); previews.clear(); previewFailures.clear(); previewBusy = false;
     cache.forEach(close); cache.clear(); failures.clear();
-    clearTimeout(retryTimer); config = undefined;
+    clearTimeout(retryTimer); config = undefined; imageLayout = undefined;
     // Retain canvas pixels to avoid flashing an old poster when revisiting.
   }
   async function configure(reset = false) {
@@ -241,8 +280,9 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       const manifest = await manifestAt(stage.dataset.manifest);
       if (generation !== epoch || preference.matches) return;
       config = phone.matches ? manifest.mobile : manifest.desktop;
-      playhead = new FramePlayhead(config.frames, previousPosition ?? initialTarget*(config.frames-1));
-      measure(); needsPaint = true; update(); available(playhead.position); schedule();
+      measure(); needsPaint = true; update();
+      playhead = new FramePlayhead(config.frames, previousPosition ?? (actionAnchor > 0 ? target : initialTarget)*(config.frames-1));
+      available(playhead.position); schedule();
     } catch {/* The local poster remains if the film cannot load. */}
   }
   const visibility = new IntersectionObserver(([entry]) => {
@@ -255,7 +295,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       if (raf) cancelAnimationFrame(raf); raf = 0;
       releaseTimer = setTimeout(release, 1500);
     }
-  }, {rootMargin:'250px 0px'});
+  }, {rootMargin:layered?'480px 0px':'250px 0px'});
   visibility.observe(stage);
   addEventListener('scroll', update, {passive:true});
   addEventListener('resize', () => {
