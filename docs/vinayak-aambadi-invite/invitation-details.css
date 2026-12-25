@@ -404,6 +404,35 @@
  right: 6%;
  bottom: 8%;
 }
+.terrace-uruli img { width: 100%; height: auto; }
+.terrace-bloom {
+ position: absolute;
+ top: 34%;
+ left: 36%;
+ width: 18%;
+ aspect-ratio: 1;
+ translate: -50% -50%;
+ opacity: 0;
+ /* Isolate the middle flower from the same watercolor branch. */
+ background: url("assets/lotus-terrace/frangipani.webp") 33.45% 60.27% / 507.58% auto no-repeat;
+ clip-path: polygon(39% 27%, 44% 11%, 54% 3%, 65% 1%, 70% 11%, 66% 33%,
+   80% 33%, 91% 40%, 95% 51%, 88% 61%, 72% 65%, 75% 82%, 69% 95%,
+   58% 95%, 48% 83%, 45% 73%, 29% 87%, 17% 88%, 12% 81%, 13% 66%,
+   21% 56%, 9% 51%, 6% 41%, 12% 32%, 25% 27%);
+}
+.terrace-bloom:nth-of-type(2) { left: 64%; top: 29%; width: 15%; }
+.terrace-bloom:nth-of-type(3) { left: 51%; top: 41%; width: 16%; }
+.terrace-ripple {
+ position: absolute;
+ width: 30%;
+ aspect-ratio: 3.4;
+ translate: -50% -50%;
+ border-radius: 50%;
+ border: 1px solid #fff8d4c9;
+ box-shadow: 0 1px 1px #84552252;
+ opacity: 0;
+ pointer-events: none;
+}
 
 @media (max-width: 700px) {
  .letter.lotus-terrace {
@@ -431,8 +460,12 @@
 @media (max-width: 700px) and (max-height: 690px) {
  .letter.lotus-terrace { padding-top: clamp(25px, 5svh, 35px); gap: 20px; }
  .lotus-terrace .letter-couple { align-self: end; height: min(47svh, 96vw); }
- .terrace-frangipani { top: 9%; }
  .terrace-uruli { bottom: 6%; }
+}
+
+@media (max-width: 375px), (max-width: 700px) and (max-height: 690px) {
+ /* Anchor the sprig to the illustration row below the invitation text. */
+ .terrace-frangipani { grid-row: 2; top: -10vw; }
 }
 
 @supports (animation-timeline: view()) {
@@ -494,7 +527,20 @@
  bottom: 7%;
  width: min(56vw, 79svh, 780px);
 }
-.finale-portrait img { position: relative; width: 100%; height: auto; }
+.finale-portrait img { position: relative; z-index: 1; width: 100%; height: auto; display: block; }
+/* Keep the original garment painting below the separate dark-haired portrait. */
+@supports (mask-image: linear-gradient(black, transparent)) {
+ .finale-portrait img { clip-path: polygon(0 35%, 41% 35%, 41% 31%, 100% 31%, 100% 100%, 0 100%); }
+ .finale-portrait::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 50%;
+  background: url("assets/finale-watercolor/bench-waves.webp") center / 100% 100% no-repeat;
+  mask-image: linear-gradient(black 72%, transparent 98%);
+  pointer-events: none;
+ }
+}
 .finale-portrait::before {
  content: '';
  position: absolute;
@@ -505,32 +551,116 @@
  filter: blur(14px);
 }
 
+/* Let back and front flowers straddle the portrait's stacking level.
+   The strip starts at the bottom of the bench and ends within the viewport. */
+.finale-blossoms {
+ position: absolute;
+ top: 100%;
+ left: 0;
+ width: 100%;
+ height: min(15%, 6svh);
+ pointer-events: none;
+}
+.finale-blossoms span {
+ position: absolute;
+ z-index: 2;
+ aspect-ratio: 1;
+ translate: -50% -50%;
+}
+.finale-blossoms .behind-bench { z-index: 0; }
+.finale-blossoms i {
+ display: block;
+ width: 100%;
+ height: 100%;
+ opacity: 0;
+ transform: scaleY(.58) rotate(var(--rest-angle));
+ background: url("assets/finale-watercolor/courtyard-flowers.webp") center / 300% 100% no-repeat;
+}
+.finale-blossoms [data-bloom="jasmine"] { background-position: left center; }
+.finale-blossoms [data-bloom="ivory"] { background-position: right center; }
+.finale-blossoms [data-bloom="pink"] {
+ background-image: url("assets/finale-watercolor/bougainvillea.webp");
+ background-size: contain;
+}
+.finale-blossoms b {
+ position: absolute;
+ inset: 45% -6% 10%;
+ opacity: 0;
+ background: radial-gradient(ellipse, #74361755, transparent 70%);
+}
+@media (prefers-reduced-motion: reduce) {
+ .finale-blossoms i, .finale-blossoms b { opacity: 1; }
+}
+
 .finale-branch { position: absolute; pointer-events: none; width: clamp(115px, 22vw, 340px); height: auto; }
-.finale-branch--near { z-index: 2; left: -5%; bottom: -10%; rotate: -14deg; }
-.finale-branch--far { z-index: 0; top: -11%; right: -5%; rotate: 170deg; opacity: .72; }
+.finale-branch img { width: 100%; height: auto; transform-origin: 3% 98%; }
+.finale-branch--near { z-index: 2; left: -5%; bottom: -2vw; width: min(36vw, 640px); rotate: -6deg; }
+.finale-branch--far { z-index: 0; top: -4vw; right: -7%; width: min(34vw, 56svh, 550px); rotate: 168deg; }
+
+@media (prefers-reduced-motion: no-preference) {
+ /* Both paintings run from the lower left to the upper right before rotation. */
+ .finale.in-view .finale-branch--far img,
+ .finale-branch--near.in-view img {
+  -webkit-mask-image: linear-gradient(45deg, #000 41%, transparent 55%);
+  mask-image: linear-gradient(45deg, #000 41%, transparent 55%);
+  -webkit-mask-size: 250% 250%;
+  mask-size: 250% 250%;
+  animation: sprig-growth 3.5s cubic-bezier(.32, .06, .27, 1) both;
+ }
+ .finale.in-view .finale-branch--far img { animation-duration: 3.1s; }
+ .finale.in-view .finale-branch--near:not(.in-view) img { opacity: 0; }
+ @keyframes sprig-growth {
+  from {
+   -webkit-mask-position: 100% 0%;
+   mask-position: 100% 0%;
+   transform: rotate(-6deg) scale(.65);
+  }
+  78% { transform: rotate(1.3deg) scale(1.012); }
+  to {
+   -webkit-mask-position: 0% 100%;
+   mask-position: 0% 100%;
+   transform: rotate(0) scale(1);
+  }
+ }
+
+ .finale.in-view .finale-light::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+   radial-gradient(ellipse 22% 52% at 66% 48%, #fff9cf96, transparent),
+   radial-gradient(ellipse 15% 35% at 89% 37%, #ffedaa82, transparent);
+  animation: courtyard-sun 4.8s ease-in-out both;
+ }
+ @keyframes courtyard-sun {
+  from { opacity: 0; transform: translateX(13%); }
+  46% { opacity: .88; }
+  to { opacity: 0; transform: translateX(-16%); }
+ }
+}
 
 @media (max-width: 700px) {
  .memory.finale {
   min-height: 100lvh;
   align-content: start;
   justify-items: center;
-  padding: clamp(50px, 12svh, 110px) 8vw 0;
+  padding: clamp(50px, 14svh, 135px) 8vw 0;
  }
  .finale .memory-copy { max-width: 100%; text-align: center; }
  .finale .memory-copy h2 { font-size: clamp(43px, min(13vw, 8.4svh), 64px); }
  .finale .memory-copy::after { margin: 17px auto 0; background: linear-gradient(90deg, #91603620, #916036, #91603620); }
  .finale-courtyard img { object-position: 70% bottom; }
  .finale-light { background: linear-gradient(180deg, var(--paper), #f1e2c9ef 20%, #f1e2c95c 54%, transparent 78%, #e4cba876); }
- .finale-portrait { inset-inline: 0; bottom: 17%; width: min(88vw, 54svh, 520px); margin-inline: auto; }
- .finale-branch { width: clamp(122px, 47vw, 240px); }
- .finale-branch--near { left: -11%; bottom: -2%; }
- .finale-branch--far { right: -12%; top: -4%; }
+ .finale-portrait { inset-inline: 0; bottom: 16%; width: min(94vw, 54svh, 520px); margin-inline: auto; }
+ .finale-branch { width: min(68vw, 370px); }
+ .finale-branch--near { left: -16%; bottom: -1%; }
+ .finale-branch--far { right: -15%; top: -4%; }
 }
 
 @media (max-width: 700px) and (max-height: 600px) {
  .memory.finale { padding-top: clamp(34px, 8svh, 50px); }
  .finale-portrait { bottom: 13%; }
- .finale-branch--far { top: -8%; }
+ .finale-branch--far { width: min(60vw, 33svh); top: -8%; right: -10%; }
 }
 
 @supports (animation-timeline: view()) {

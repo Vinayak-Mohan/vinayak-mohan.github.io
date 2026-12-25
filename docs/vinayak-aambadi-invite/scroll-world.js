@@ -8,6 +8,13 @@ const clamp = value => Math.max(0, Math.min(1, value));
 const close = image => image.close?.();
 const manifests = new Map();
 const debug = new URLSearchParams(location.search).has('film-debug');
+
+// The lift and placement occupy frames 16–88 of 144. Give them about
+// 70% of the scroll, easing through the quiet lead-in and closing pose.
+function garlandProgress(progress) {
+  return .68 * progress + .065 * (1 - (1 - progress) ** 9) + .255 * progress ** 11;
+}
+
 function manifestAt(url) {
   if (!manifests.has(url)) manifests.set(url, fetch(url, {cache:'force-cache'}).then(response => {
     if (!response.ok) throw Error('Film unavailable');
@@ -73,7 +80,8 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
         // Hold the opening frame until the chapter's top reaches mid-screen.
         const start = innerHeight / 2;
         const scrollDistance = Math.min(innerHeight * .92, start + rect.height);
-        target = scrollDistance > 0 ? clamp((start - rect.top) / scrollDistance) : 0;
+        const progress = scrollDistance > 0 ? clamp((start - rect.top) / scrollDistance) : 0;
+        target = garlandProgress(progress);
       } else if (isChapter) {
         // Play the exchange while its lower-right action is still in view.
         const lead = innerHeight * .08;
