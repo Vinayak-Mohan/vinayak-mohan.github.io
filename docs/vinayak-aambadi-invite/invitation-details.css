@@ -365,6 +365,10 @@
 }
 
 .letter.lotus-terrace {
+ --terrace-floor: 87%;
+ --terrace-travel: 5svh;
+ --terrace-perspective: .1;
+ --terrace-pan: 0px;
  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
  min-height: 94svh;
  gap: clamp(22px, 5vw, 74px);
@@ -373,7 +377,11 @@
 }
 .lotus-terrace::before { content: none; }
 .terrace-landscape, .terrace-light, .terrace-frangipani, .terrace-uruli { position: absolute; pointer-events: none; }
-.terrace-landscape { inset: -17% 0; z-index: -3; }
+.terrace-landscape {
+ inset: -17% -9%;
+ z-index: -3;
+ transform-origin: 72% calc((var(--terrace-floor) + 17%) / 1.34);
+}
 .terrace-landscape img { width: 100%; height: 100%; object-fit: cover; object-position: 66% center; }
 .terrace-light {
  inset: 0;
@@ -386,9 +394,18 @@
 .lotus-terrace .letter-copy h2 { font-size: clamp(54px, 6vw, 96px); }
 .lotus-terrace .letter-copy p { max-width: 34ch; line-height: 1.56; }
 .lotus-terrace .letter-rule { margin-block: 18px; }
-.lotus-terrace .letter-couple { width: 100%; max-width: none; height: min(72svh, 740px); }
+.lotus-terrace .letter-couple { width: 100%; max-width: none; height: min(72svh, 740px); align-self: end; }
 .lotus-terrace .letter-couple img { height: 100%; object-fit: contain; object-position: center bottom; }
-.lotus-terrace .letter-couple::after { left: 29%; right: 28%; bottom: 0; height: 3%; }
+.lotus-terrace .letter-couple::after {
+ width: min(100%, 38svh, 395px);
+ left: 50%; right: auto; translate: -50% 0;
+ bottom: -1%; height: 4%;
+ background:
+  radial-gradient(ellipse 24% 32% at 25% 55%, #4f251585, transparent 100%),
+  radial-gradient(ellipse 29% 33% at 73% 57%, #4f25158a, transparent 100%),
+  radial-gradient(ellipse, #562c1963, transparent 73%);
+ filter: blur(2px);
+}
 .terrace-frangipani {
  z-index: 0;
  width: clamp(168px, 24vw, 380px);
@@ -397,12 +414,18 @@
  right: -4%;
  rotate: -8deg;
 }
+.terrace-frangipani img {
+ display: block;
+ width: 100%;
+ height: auto;
+ transform-origin: 99% 1%;
+}
 .terrace-uruli {
  z-index: 4;
- width: clamp(107px, 17vw, 244px);
+ width: clamp(107px, 15vw, 220px);
  height: auto;
- right: 6%;
- bottom: 8%;
+ right: 4%;
+ bottom: 4.5%;
 }
 .terrace-uruli img { width: 100%; height: auto; }
 .terrace-bloom {
@@ -436,6 +459,9 @@
 
 @media (max-width: 700px) {
  .letter.lotus-terrace {
+  --terrace-travel: 7svh;
+  --terrace-perspective: .16;
+  --terrace-pan: 9vw;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -443,24 +469,24 @@
   min-height: 100lvh;
   justify-items: center;
   gap: clamp(12px, 2.5svh, 24px);
-  padding: clamp(32px, 7svh, 72px) 7vw clamp(26px, 6svh, 58px);
+  padding: clamp(32px, 7svh, 72px) 7vw 8svh;
  }
  .lotus-terrace .letter-copy { justify-self: center; text-align: center; }
  .lotus-terrace .letter-copy h2 { font-size: clamp(42px, min(13vw, 8.6svh), 64px); }
  .lotus-terrace .letter-rule { margin: 11px auto; }
  .lotus-terrace .letter-copy p:not(.eyebrow) { margin: 0 auto; font-size: clamp(14px, 3.8vw, 17px); line-height: 1.46; }
- .lotus-terrace .letter-couple { align-self: center; height: min(55svh, 108vw, 520px); }
- .lotus-terrace .letter-couple::after { left: 28%; right: 27%; }
+ .lotus-terrace .letter-couple { height: min(55svh, 116vw, 560px); }
+ .lotus-terrace .letter-couple::after { width: min(61vw, 29svh, 294px); }
+ .terrace-landscape { inset-inline: -12%; }
  .terrace-landscape img { object-position: 76% 72%; }
  .terrace-light { background: linear-gradient(180deg, var(--paper), #f3e4cfee 15%, #f3e4cfba 33%, transparent 58%, transparent 83%, var(--paper)); }
- .terrace-frangipani { width: clamp(96px, 34vw, 175px); top: 14%; right: -16%; opacity: .76; }
- .terrace-uruli { width: clamp(80px, 27vw, 145px); right: 3%; bottom: 9%; }
+ .terrace-frangipani { width: clamp(96px, 34vw, 175px); top: 14%; right: -18%; opacity: .76; }
+ .terrace-uruli { width: clamp(80px, 24vw, 132px); right: 4%; bottom: 4%; }
 }
 
 @media (max-width: 700px) and (max-height: 690px) {
  .letter.lotus-terrace { padding-top: clamp(25px, 5svh, 35px); gap: 20px; }
- .lotus-terrace .letter-couple { align-self: end; height: min(47svh, 96vw); }
- .terrace-uruli { bottom: 6%; }
+ .lotus-terrace .letter-couple { height: min(51svh, 100vw); }
 }
 
 @media (max-width: 375px), (max-width: 700px) and (max-height: 690px) {
@@ -475,10 +501,23 @@
    animation-timeline: --scene;
    animation-range: entry 0% exit 100%;
   }
-  .terrace-landscape { --terrace-drift: 15svh; }
+  /* Keep the terrace anchored under their feet while the distant pond recedes. */
+  .terrace-landscape {
+   animation-name: terrace-perspective;
+  }
   .terrace-frangipani { --terrace-drift: 9svh; }
-  .lotus-terrace .letter-couple { --terrace-drift: 5svh; }
-  .terrace-uruli { --terrace-drift: 1.5svh; }
+  .lotus-terrace .letter-couple { --terrace-drift: calc(-1 * var(--terrace-travel)); }
+  .terrace-uruli { --terrace-drift: calc(-1.12 * var(--terrace-travel)); }
+  @keyframes terrace-perspective {
+   from {
+    translate: var(--terrace-pan) var(--terrace-travel);
+    scale: calc(1 + var(--terrace-perspective));
+   }
+   to {
+    translate: calc(-1 * var(--terrace-pan)) calc(-1 * var(--terrace-travel));
+    scale: calc(1 - var(--terrace-perspective));
+   }
+  }
   @keyframes terrace-parallax {
    from { translate: 0 calc(-1 * var(--terrace-drift)); }
    to { translate: 0 var(--terrace-drift); }
@@ -508,7 +547,7 @@
   linear-gradient(90deg, #f2e2c8ed, #f2e2c88c 33%, transparent 63%);
 }
 
-.finale .memory-copy { width: fit-content; max-width: 40%; color: #542c29; }
+.finale .memory-copy { top: clamp(12px, 2svh, 22px); width: fit-content; max-width: 40%; color: #542c29; }
 .finale .memory-copy h2 { font-size: clamp(51px, 6vw, 102px); line-height: .98; }
 .finale .memory-copy h2 i { display: block; font-weight: inherit; }
 .finale .memory-copy::after {
@@ -528,19 +567,6 @@
  width: min(56vw, 79svh, 780px);
 }
 .finale-portrait img { position: relative; z-index: 1; width: 100%; height: auto; display: block; }
-/* Keep the original garment painting below the separate dark-haired portrait. */
-@supports (mask-image: linear-gradient(black, transparent)) {
- .finale-portrait img { clip-path: polygon(0 35%, 41% 35%, 41% 31%, 100% 31%, 100% 100%, 0 100%); }
- .finale-portrait::after {
-  content: '';
-  position: absolute;
-  z-index: 1;
-  inset: 0 0 50%;
-  background: url("assets/finale-watercolor/bench-waves.webp") center / 100% 100% no-repeat;
-  mask-image: linear-gradient(black 72%, transparent 98%);
-  pointer-events: none;
- }
-}
 .finale-portrait::before {
  content: '';
  position: absolute;
@@ -598,27 +624,38 @@
 .finale-branch--far { z-index: 0; top: -4vw; right: -7%; width: min(34vw, 56svh, 550px); rotate: 168deg; }
 
 @media (prefers-reduced-motion: no-preference) {
- /* Both paintings run from the lower left to the upper right before rotation. */
+ /* The terrace stem enters from the opposite corner to the courtyard stems. */
+ .lotus-terrace.in-view .terrace-frangipani img,
  .finale.in-view .finale-branch--far img,
- .finale-branch--near.in-view img {
-  -webkit-mask-image: linear-gradient(45deg, #000 41%, transparent 55%);
-  mask-image: linear-gradient(45deg, #000 41%, transparent 55%);
+ .finale.in-view .finale-branch--near.in-view img {
+  -webkit-mask-image: linear-gradient(var(--sprig-angle, 45deg), #000 41%, transparent 55%);
+  mask-image: linear-gradient(var(--sprig-angle, 45deg), #000 41%, transparent 55%);
   -webkit-mask-size: 250% 250%;
   mask-size: 250% 250%;
   animation: sprig-growth 3.5s cubic-bezier(.32, .06, .27, 1) both;
  }
+ .terrace-frangipani {
+  --sprig-angle: 225deg;
+  --sprig-start: 0% 100%;
+  --sprig-end: 100% 0%;
+ }
+ .lotus-terrace:not(.in-view) .terrace-frangipani img { opacity: 0; }
+ .lotus-terrace.in-view .terrace-frangipani img { animation-duration: 3.1s; }
  .finale.in-view .finale-branch--far img { animation-duration: 3.1s; }
- .finale.in-view .finale-branch--near:not(.in-view) img { opacity: 0; }
+ /* The observer runs after layout. Hide both stems before the first paint
+    and whenever the section resets, even if the lower observer lags behind. */
+ .finale:not(.in-view) .finale-branch img,
+ .finale-branch--near:not(.in-view) img { opacity: 0; }
  @keyframes sprig-growth {
   from {
-   -webkit-mask-position: 100% 0%;
-   mask-position: 100% 0%;
+   -webkit-mask-position: var(--sprig-start, 100% 0%);
+   mask-position: var(--sprig-start, 100% 0%);
    transform: rotate(-6deg) scale(.65);
   }
   78% { transform: rotate(1.3deg) scale(1.012); }
   to {
-   -webkit-mask-position: 0% 100%;
-   mask-position: 0% 100%;
+   -webkit-mask-position: var(--sprig-end, 0% 100%);
+   mask-position: var(--sprig-end, 0% 100%);
    transform: rotate(0) scale(1);
   }
  }

@@ -1,1 +1,167 @@
-import*as c from"three";import{createWeddingStage as L}from"./ar-scene.js";const C=document.getElementById("ar-container"),t=document.getElementById("camera"),g=document.getElementById("stage"),r=document.getElementById("status"),j=document.getElementById("fallback"),M=matchMedia("(prefers-reduced-motion: reduce)").matches,v=[1,0,2],a=new c.OrthographicCamera(-1,1,1,-1,.1,10),w=new c.Scene,f=new c.Clock(!1);let n,i,m,b=!1,d=!1,x=!1,y=!1;function l(){return!document.hidden&&!y&&!x}function h(){x?r.textContent="3D preview unavailable on this device":i?d?r.textContent="3D preview \xB7 Camera unavailable":r.textContent="Opening camera\u2026":r.textContent="Opening the invitation\u2026",r.hidden=!!(i&&!t.hidden)}function E(){t.srcObject?.getTracks().forEach(e=>e.stop()),t.srcObject=null,t.hidden=!0}async function O(){if(!l()||b||d||t.srcObject)return;if(!navigator.mediaDevices?.getUserMedia){d=!0,h();return}b=!0;let e;try{if(e=await navigator.mediaDevices.getUserMedia({audio:!1,video:{facingMode:{ideal:"environment"}}}),!l()){e.getTracks().forEach(s=>s.stop());return}t.srcObject=e,await t.play(),t.srcObject===e&&(t.hidden=!1)}catch{l()&&(!e||t.srcObject===e)&&(d=!0),E()}finally{b=!1,h(),e&&l()&&!d&&!t.srcObject&&O()}}function S(){if(!n)return;const e=Math.max(C.clientWidth,1),s=Math.max(C.clientHeight,1),o=e/s,u=Math.max(.4,.4/o);a.left=-u*o,a.right=u*o,a.top=u,a.bottom=-u,a.updateProjectionMatrix(),n.setSize(e,s,!1)}function B(){const e=f.getElapsedTime(),s=e<4.7?0:1+Math.floor((e-4.7)/5.2),o=v[s%v.length];!M&&o!==m&&(m=o,i.select(o,e)),i.update(e),n.render(w,a)}function p(){if(!l()){n?.setAnimationLoop(null),f.stop(),E();return}i&&!f.running&&(S(),f.start(),m=v[0],i.reveal(0),i.select(m,0),n.setAnimationLoop(B)),h(),O()}async function k(){try{n=new c.WebGLRenderer({canvas:g,alpha:!0,antialias:!0}),n.outputColorSpace=c.SRGBColorSpace,n.setPixelRatio(Math.min(devicePixelRatio||1,2)),a.up.set(0,0,1),a.position.set(0,-2.4,1.45),a.lookAt(0,-.035,.22);const e=new c.PointLight(16762742,3,5);e.position.set(-.55,.8,1.3),w.add(new c.AmbientLight(16769973,1.6),e),await Promise.all([document.fonts.load('67px "Bodoni Moda"'),document.fonts.load('500 30px "DM Sans"')]),i=await L(w,{reducedMotion:M}),g.hidden=!1,p()}catch(e){console.error("Could not open the 3D invitation:",e),x=!0,n?.dispose(),n=void 0,E(),g.hidden=!0,j.hidden=!1,h()}}window.addEventListener("resize",S),document.addEventListener("visibilitychange",p),window.addEventListener("pagehide",()=>{y=!0,p()}),window.addEventListener("pageshow",()=>{y=!1,p()}),k();
+import * as THREE from 'three';
+import {createLetter} from './ar-scene.js?v=letter1';
+
+const video = document.querySelector('#camera');
+const canvas = document.querySelector('#stage');
+const status = document.querySelector('#status');
+const guide = document.querySelector('#guide');
+const scene = new THREE.Scene();
+const anchor = new THREE.Group();
+scene.add(anchor);
+const camera = new THREE.PerspectiveCamera();
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const preview = new URLSearchParams(location.search).has('preview');
+let renderer, letter, tracker, stream, generation = 0;
+let startTime = 0, lostTime = 0;
+let targetData;
+
+function resize() {
+  const aspect = canvas.clientWidth / canvas.clientHeight;
+  renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+  camera.aspect = aspect;
+  if (tracker) {
+    // Match the centre crop applied to the camera by object-fit: cover.
+    const crop = Math.min(1, tracker.inputWidth / tracker.inputHeight / aspect);
+    const projection = tracker.getProjectionMatrix();
+    camera.fov = 2 * Math.atan(crop / projection[5]) * 180 / Math.PI;
+    camera.near = 10;
+    camera.far = 100000;
+  } else {
+    camera.fov = 38;
+    camera.near = .01;
+    camera.far = 20;
+    const distance = 1.97 / Math.min(1, aspect);
+    camera.position.set(0, -.62 * distance, .785 * distance);
+    camera.lookAt(0, 0, .06);
+  }
+  camera.updateProjectionMatrix();
+}
+
+function draw(now) {
+  if (anchor.visible) {
+    const seconds = reduced.matches ? 7 : (now - startTime) / 1000;
+    const normal = new THREE.Vector3(0,0,1).transformDirection(anchor.matrix);
+    const view = camera.position.clone().sub(new THREE.Vector3().setFromMatrixPosition(anchor.matrix)).normalize();
+    letter.update(seconds, Math.acos(THREE.MathUtils.clamp(normal.dot(view),0,1)), !tracker);
+  }
+  renderer.render(scene, camera);
+}
+
+function stop() {
+  generation++;
+  renderer?.setAnimationLoop(null);
+  tracker?.dispose();
+  tracker = null;
+  stream?.getTracks().forEach(track => track.stop());
+  stream = null;
+  video.srcObject = null;
+  video.hidden = true;
+  guide.hidden = true;
+  startTime = 0;
+}
+
+function showPreview(message) {
+  stop();
+  status.hidden = false;
+  status.textContent = message;
+  canvas.hidden = false;
+  anchor.matrix.identity();
+  anchor.visible = true;
+  startTime = performance.now();
+  resize();
+  renderer.setAnimationLoop(draw);
+}
+
+async function scan() {
+  if (document.hidden || !letter) return;
+  stop();
+  const token = generation;
+  if (preview || !navigator.mediaDevices?.getUserMedia) {
+    showPreview(preview ? 'Invitation preview' : 'Camera unavailable · Invitation preview');
+    return;
+  }
+  status.hidden = false;
+  status.textContent = 'Opening camera…';
+  canvas.hidden = true;
+  try {
+    const input = await navigator.mediaDevices.getUserMedia({
+      audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:960}, height:{ideal:720}}
+    });
+    if (token !== generation) {
+      input.getTracks().forEach(track => track.stop());
+      return;
+    }
+    stream = input;
+    video.srcObject = stream;
+    video.hidden = false;
+    await video.play();
+    if (token !== generation) return;
+    status.textContent = 'Fit the whole printed invitation inside the frame';
+    guide.hidden = false;
+    const {Controller} = await import('./vendor/mindar-image.prod.js');
+    if (!targetData) {
+      const response = await fetch('assets/letter.mind');
+      if (!response.ok) throw Error('Tracking data unavailable');
+      targetData = await response.arrayBuffer();
+    }
+    if (token !== generation) return;
+    anchor.visible = false;
+    const centre = new THREE.Matrix4();
+    video.width = video.videoWidth;
+    video.height = video.videoHeight;
+    tracker = new Controller({
+      inputWidth:video.width, inputHeight:video.height, warmupTolerance:2, missTolerance:6,
+      onUpdate({type,worldMatrix}) {
+        if (token !== generation || type !== 'updateMatrix') return;
+        const found = Boolean(worldMatrix);
+        if (found) {
+          anchor.matrix.fromArray(worldMatrix).multiply(centre);
+          anchor.matrixWorldNeedsUpdate = true;
+        }
+        if (found === anchor.visible) return;
+        const now = performance.now();
+        if (!found) lostTime = now;
+        else if (!startTime || now - lostTime > 3000) startTime = now;
+        else startTime += now - lostTime;
+        anchor.visible = found;
+        guide.hidden = status.hidden = found;
+      }
+    });
+    const {dimensions:[[width,height]]} = tracker.addImageTargetsFromBuffer(targetData);
+    centre.makeScale(width,width,width).setPosition(width/2,height/2,0);
+    canvas.hidden = false;
+    resize();
+    await tracker.dummyRun(video);
+    if (token !== generation) return;
+    renderer.setAnimationLoop(draw);
+    await tracker.processVideo(video);
+  } catch (error) {
+    if (generation !== token) return;
+    console.warn('Letter tracking unavailable',error);
+    showPreview('Camera unavailable · Invitation preview');
+  }
+}
+
+async function init() {
+  try {
+    renderer = new THREE.WebGLRenderer({canvas,alpha:true,antialias:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    anchor.matrixAutoUpdate = false;
+    letter = await createLetter(anchor);
+    window.addEventListener('resize',resize);
+    video.addEventListener('resize',()=>{
+      if (tracker && video.videoWidth && video.videoWidth !== tracker.inputWidth) scan();
+    });
+    document.addEventListener('visibilitychange',()=>document.hidden ? stop() : scan());
+    window.addEventListener('pagehide',stop);
+    window.addEventListener('pageshow',event=>{if(event.persisted && !stream) scan()});
+    await scan();
+  } catch (error) {
+    console.error(error);
+    stop();
+    canvas.hidden = true;
+    status.textContent = '3D view unavailable on this device';
+    document.querySelector('#fallback').hidden = false;
+  }
+}
+init();

@@ -9,10 +9,9 @@ const close = image => image.close?.();
 const manifests = new Map();
 const debug = new URLSearchParams(location.search).has('film-debug');
 
-// The lift and placement occupy frames 16–88 of 144. Give them about
-// 70% of the scroll, easing through the quiet lead-in and closing pose.
+// Keep the middle of the gesture focused on placing the garland.
 function garlandProgress(progress) {
-  return .68 * progress + .065 * (1 - (1 - progress) ** 9) + .255 * progress ** 11;
+  return .68 * progress + .065 * (1 - (1 - progress) ** 9) + .255 * progress ** 11 * (12 - 11 * progress);
 }
 
 function manifestAt(url) {
@@ -40,7 +39,14 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   const artImage = layered ? stage.querySelector('.world-poster img') : null;
   let config, playhead, epoch = 0, active = false, raf = 0, last = 0;
   let target = 0, width = 0, height = 0, lastWidth = innerWidth, direction = 1;
-  let imageLayout;
+  let video, filmController, soughtFrame = -1;
+  // A bounded window of native-size frames for sub-frame scrolling and reversals.
+  const decoded = new Map();
+  let lastDestination = 0, stride = 1;
+  const windowSize = 8;
+  // The phone's toolbar can change innerHeight during a single gesture.
+  // Use one scroll range until the viewport width changes.
+  let chapterHeight = innerHeight;
   let needsPaint = true, retryTimer = 0, releaseTimer = 0;
   const schedule = () => {
     if (!raf && active && !document.hidden && !preference.matches) raf = requestAnimationFrame(paint);
@@ -59,7 +65,17 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       const fittedWidth = sourceWidth * scale, fittedHeight = sourceHeight * scale;
       const x = art.left - rect.left + (art.width - fittedWidth) / 2;
       const y = art.bottom - rect.top - fittedHeight;
-      imageLayout = {x:x/rect.width, y:y/rect.height, w:fittedWidth/rect.width, h:fittedHeight/rect.height};
+      // Match the 720p movie (or the fallback motion crop) to the poster.
+      const plate = config.plate;
+      width = video ? sourceWidth : config.width;
+      height = video ? sourceHeight : config.height;
+      Object.assign(canvas.style, {
+        inset: 'auto',
+        left: (x + (video ? 0 : plate.x * scale)) + 'px',
+        top: (y + (video ? 0 : plate.y * scale)) + 'px',
+        width: (width * scale) + 'px',
+        height: (height * scale) + 'px'
+      });
     }
     stage.style.setProperty('--world-inset', Math.max(0, (rect.height - rect.width * 16 / 9) / 2) + 'px');
     if (canvas.width !== width || canvas.height !== height) {
@@ -78,8 +94,8 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       const rect = scene.getBoundingClientRect();
       if (isChapter && layered) {
         // Hold the opening frame until the chapter's top reaches mid-screen.
-        const start = innerHeight / 2;
-        const scrollDistance = Math.min(innerHeight * .92, start + rect.height);
+        const start = chapterHeight / 2;
+        const scrollDistance = Math.min(chapterHeight * .92 * 1.15, start + rect.height);
         const progress = scrollDistance > 0 ? clamp((start - rect.top) / scrollDistance) : 0;
         target = garlandProgress(progress);
       } else if (isChapter) {
@@ -107,7 +123,8 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     const generation = epoch, controller = new AbortController();
     const task = {controller};
     task.promise = (async () => {
-      const response = await fetch(config.sheets[index], {cache:'force-cache', priority, signal:controller.signal});
+      // Both guest entry points share the film sheets beside this module.
+      const response = await fetch(new URL(config.sheets[index], import.meta.url), {cache:'force-cache', priority, signal:controller.signal});
       if (!response.ok) throw Error('Film frames unavailable');
       const blob = await response.blob();
       if (generation === epoch) {compressed.set(index, blob); warmPreviews();}
@@ -146,6 +163,139 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     finally {
       if (generation === epoch) {previewBusy = false; warmPreviews();}
     }
+  }
+  // The 720p film has a keyframe every four frames to bound mobile seek work.
+  // One seek in flight, no queue. On completion sample the latest scroll target.
+  // The local blob gives the phone random access without network range requests.
+  async function attachVideo(film, generation) {
+    const player = document.createElement('video');
+    player.muted = true;
+    player.playsInline = true;
+    player.preload = 'auto';
+    if (!player.canPlayType('video/mp4; codecs="avc1.64001f"')) return;
+    filmController = new AbortController();
+    const response = await fetch(new URL(film.video.src, import.meta.url), {
+      priority:'high', cache:'force-cache', signal:filmController.signal
+    });
+    if (!response.ok) throw Error('Film unavailable');
+    const blob = await response.blob();
+    if (generation !== epoch) return;
+    video = player;
+    const useSheets = () => {
+      if (player !== video) return;
+      detachVideo();
+      // The fallback sheets contain just the original source poses.
+      config = film;
+      playhead = new FramePlayhead(film.frames, target*(film.frames-1));
+      measure();
+      needsPaint = true;
+      schedule();
+    };
+    player.onerror = useSheets;
+    player.onloadeddata = () => {
+      if (player.videoWidth !== film.plate.width || player.videoHeight !== film.plate.height) {
+        useSheets();
+        return;
+      }
+      schedule();
+    };
+    player.onseeked = () => {
+      if (player !== video || player.seeking || player.readyState < 2) return;
+      const frame = soughtFrame;
+      if (frame < 0 || !active || preference.matches) return;
+      const position = target * (config.frames - 1);
+      const delta = position - frame;
+      const closer = Math.abs(delta) < Math.abs(position - playhead.position);
+      const canAdvance = frame > 0 && closer && (Math.round(position) === frame || Math.sign(delta) === direction);
+      // A very fast swipe can outrun the window. Show useful progress without
+      // evicting nearby poses for a frame that's already far behind.
+      if (Math.abs(delta) > 12) {
+        if (canAdvance) presentFrame(player, frame);
+      } else if (!decoded.has(frame)) {
+        let tile;
+        if (decoded.size >= windowSize) {
+          const far = [...decoded.keys()].reduce((a,b) => Math.abs(a-position) > Math.abs(b-position) ? a : b);
+          tile = decoded.get(far);
+          decoded.delete(far);
+        } else {
+          tile = document.createElement('canvas');
+          tile.width = width;
+          tile.height = height;
+        }
+        tile.getContext('2d', {alpha:false}).drawImage(player, 0, 0);
+        decoded.set(frame, tile);
+        if (canAdvance) presentFrame(tile, frame);
+      }
+      schedule();
+    };
+    player.src = URL.createObjectURL(blob);
+  }
+  function detachVideo() {
+    filmController?.abort();
+    filmController = undefined;
+    if (video) {
+      video.onloadeddata = video.onseeked = video.onerror = null;
+      URL.revokeObjectURL(video.src);
+      video.removeAttribute('src');
+      video.load();
+      video = undefined;
+    }
+    decoded.forEach(tile => {tile.width = tile.height = 0;});
+    decoded.clear();
+    soughtFrame = -1;
+    lastDestination = 0;
+    stride = 1;
+  }
+  function presentFrame(image, position, next) {
+    ctx.drawImage(image, 0, 0);
+    if (next) {
+      ctx.globalAlpha = position - Math.floor(position);
+      ctx.drawImage(next, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+    playhead.commit(position);
+    needsPaint = false;
+    stage.classList.add('world-painted');
+    canvas.dataset.frame = String(Math.round(position));
+    if (debug) {
+      canvas.dataset.detail = 'full';
+      canvas.dataset.position = String(position);
+    }
+  }
+  function scrubVideo(destination) {
+    if (video.readyState < 2 && !decoded.size) return;
+    const first = Math.floor(destination);
+    const second = Math.ceil(destination);
+    const nearest = Math.round(destination);
+    const before = decoded.get(first);
+    const after = decoded.get(second);
+    const step = Math.abs(destination - lastDestination);
+    if (step > 0) stride = Math.max(1, Math.min(4, Math.round(step)));
+    lastDestination = destination;
+    if (debug) canvas.dataset.target = destination.toFixed(3);
+
+    if (destination === 0) {
+      stage.classList.remove('world-painted');
+      canvas.dataset.frame = '0';
+      if (debug) canvas.dataset.position = '0';
+      playhead.commit(0);
+      needsPaint = false;
+    } else if (before && after && (needsPaint || playhead.position !== destination)) {
+      presentFrame(before, destination, first === second ? null : after);
+    } else if ((!before || !after) && decoded.has(nearest) &&
+               (needsPaint || Math.abs(destination-nearest) < Math.abs(destination-playhead.position))) {
+      presentFrame(decoded.get(nearest), nearest);
+    }
+    if (video.seeking || video.readyState < 2) return;
+    // First get the precise scroll position. During a fling look ahead by
+    // the actual frame step, with space behind the finger for a reversal.
+    const ahead = direction * stride;
+    const candidates = [nearest, first, second, nearest+ahead, nearest+direction,
+      nearest-direction, nearest+2*direction, nearest-2*direction, nearest+3*direction];
+    const next = candidates.find(i => i >= 0 && i < config.frames && !decoded.has(i));
+    if (next === undefined) return;
+    soughtFrame = next;
+    video.currentTime = (next + .5) / config.video.fps;
   }
   function warmFilm() {
     if (!active || !config || document.hidden || preference.matches) return;
@@ -196,36 +346,31 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   function available(position) {
     const first = Math.floor(position), second = Math.min(config.frames-1, Math.ceil(position));
     const a = Math.floor(first / config.perSheet), b = Math.floor(second / config.perSheet);
-    request(a, 'high'); request(b, 'high');
+    request(a, 'high');
+    if (a !== b) request(b, 'high');
     return (cache.has(a) || previews.has(a)) && (cache.has(b) || previews.has(b));
   }
   function drawFrame(frame, alpha) {
     const sheet = Math.floor(frame / config.perSheet);
-    const preview = previews.get(sheet);
     const detailed = cache.has(sheet);
+    const preview = previews.get(sheet);
     const image = detailed ? cache.get(sheet) : preview.image;
     const tileWidth = detailed ? config.width : preview.width;
     const tileHeight = detailed ? config.height : preview.height;
     const local = frame % config.perSheet;
-    const plate = config.plate;
-    const fullWidth = plate?.width ?? config.width, fullHeight = plate?.height ?? config.height;
-    const scale = (phone.matches || plate) ? Math.min(width/fullWidth, height/fullHeight) : Math.max(width/fullWidth, height/fullHeight);
-    const fittedWidth = imageLayout ? imageLayout.w*width : fullWidth*scale;
-    const fittedHeight = imageLayout ? imageLayout.h*height : fullHeight*scale;
-    const originX = imageLayout ? imageLayout.x*width : (width-fittedWidth)/2;
-    const originY = imageLayout ? imageLayout.y*height : (height-fittedHeight)/2;
-    const scaleX = fittedWidth/fullWidth, scaleY = fittedHeight/fullHeight;
-    const x = originX+(plate?.x ?? 0)*scaleX;
-    const y = originY+(plate?.y ?? 0)*scaleY;
+    const scale = (phone.matches ? Math.min : Math.max)(width/config.width, height/config.height);
+    const w = layered ? width : config.width * scale;
+    const h = layered ? height : config.height * scale;
     ctx.globalAlpha = alpha;
     ctx.drawImage(image, (local%config.columns)*tileWidth, Math.floor(local/config.columns)*tileHeight,
-      tileWidth, tileHeight, x, y, config.width*scaleX, config.height*scaleY);
+      tileWidth, tileHeight, (width-w)/2, (height-h)/2, w, h);
   }
   function paint(now) {
     raf = 0;
     if (!config || !active || document.hidden || preference.matches) return;
     const elapsed = now - (last || now-16.667); last = now;
     const destination = target*(config.frames-1);
+    if (video) return scrubVideo(destination);
     const travelDirection = Math.sign(destination-playhead.position) || direction;
     const currentSheet = Math.floor(destination/config.perSheet);
     const neighbourSheet = Math.floor(Math.ceil(destination)/config.perSheet);
@@ -256,6 +401,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       needsPaint = false;
       stage.classList.add('world-painted'); canvas.dataset.frame = String(frame);
       if (debug) {
+        canvas.dataset.detail = cache.has(currentSheet) && cache.has(neighbourSheet) ? 'full' : 'preview';
         canvas.dataset.target = destination.toFixed(3);
         const trace = (canvas.dataset.trace || '').split(',').filter(Boolean);
         if (Number(trace.at(-1)) !== frame || !trace.length) trace.push(String(frame));
@@ -275,21 +421,29 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     downloads.forEach(task => task.controller.abort()); downloads.clear(); compressed.clear();
     previews.forEach(preview => close(preview.image)); previews.clear(); previewFailures.clear(); previewBusy = false;
     cache.forEach(close); cache.clear(); failures.clear();
-    clearTimeout(retryTimer); config = undefined; imageLayout = undefined;
+    detachVideo();
+    clearTimeout(retryTimer); config = undefined;
     // Retain canvas pixels to avoid flashing an old poster when revisiting.
   }
   async function configure(reset = false) {
     if (preference.matches) return;
-    const previousPosition = !reset && playhead ? playhead.position : null;
+    const previousPosition = !reset && !layered && playhead ? playhead.position : null;
     update(); const initialTarget = target;
     release(); const generation = epoch;
     try {
       const manifest = await manifestAt(stage.dataset.manifest);
       if (generation !== epoch || preference.matches) return;
-      config = phone.matches ? manifest.mobile : manifest.desktop;
+      const film = phone.matches ? manifest.mobile : manifest.desktop;
+      if (layered && film.video) {
+        try {await attachVideo(film, generation);} catch {if (generation === epoch) detachVideo();}
+        if (generation !== epoch || preference.matches) return;
+      }
+      // Interpolated video and fallback sheets share normalized scroll progress.
+      config = video && film.video.frames ? {...film, frames:film.video.frames} : film;
       measure(); needsPaint = true; update();
       playhead = new FramePlayhead(config.frames, previousPosition ?? (layered ? target : initialTarget)*(config.frames-1));
-      available(playhead.position); schedule();
+      if (!video) available(playhead.position);
+      schedule();
     } catch {/* The local poster remains if the film cannot load. */}
   }
   const visibility = new IntersectionObserver(([entry]) => {
@@ -302,11 +456,15 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       if (raf) cancelAnimationFrame(raf); raf = 0;
       releaseTimer = setTimeout(release, 1500);
     }
-  }, {rootMargin:layered?'480px 0px':'250px 0px'});
-  visibility.observe(stage);
+  }, {rootMargin:layered?'1700px 0px':'250px 0px'});
+  const gate = document.querySelector('.invite-gate');
+  if (layered && gate && !gate.hidden) {
+    gate.addEventListener('invite-opened', () => visibility.observe(stage), {once:true});
+  } else visibility.observe(stage);
   addEventListener('scroll', update, {passive:true});
   addEventListener('resize', () => {
     if (phone.matches && lastWidth === innerWidth) return;
+    chapterHeight = innerHeight;
     lastWidth = innerWidth; measure(); update(); schedule();
   }, {passive:true});
   phone.addEventListener('change', () => {if (active) configure(true); else {release(); playhead = undefined;}});

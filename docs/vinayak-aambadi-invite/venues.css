@@ -70,12 +70,18 @@
   overflow: clip;
   mix-blend-mode: multiply;
   view-timeline: --venue block;
+  container-type: size;
+  --art-width: 86%;
+  --crop-x: 66%;
+  --crop-y: 52%;
+  --step-edge: 64%;
+  --path-edge: 85%;
   --depth: 0;
   mask-image: var(--side-wash),
     linear-gradient(180deg, transparent, #0002 6%, #000 27%, #000 72%, #0002 94%, transparent);
   mask-composite: intersect;
 }
-.venue-scene img {
+.venue-scene :is(img, .venue-ink) {
   position: absolute;
   height: auto;
   left: auto;
@@ -83,36 +89,48 @@
   transform: translate(calc(var(--depth) * var(--drift, 0%)), calc(var(--depth) * var(--travel)));
 }
 .venue-scene .venue-landscape {
-  width: 86%;
+  width: var(--art-width);
   top: -7%;
   height: 114%;
   object-fit: cover;
-  object-position: 54% 52%;
+  object-position: var(--crop-x) var(--crop-y);
   --travel: 6%;
   mask-image: linear-gradient(180deg, transparent, #000 30%);
 }
-.venue-palms {
-  width: 62%;
-  top: 0;
-  opacity: .48;
-  --travel: 23%;
+/* Match the rear canopy to the painting and feather it before the roof. */
+.venue-scene .venue-palms {
+  width: var(--art-width);
+  top: -7%;
+  height: 114%;
+  object-fit: cover;
+  object-position: var(--crop-x) var(--crop-y);
+  opacity: .38;
+  --travel: 10%;
+  mask-image: linear-gradient(180deg, #000 12%, transparent 39%);
 }
-.venue-flowers {
-  width: 41%;
-  right: 0;
-  bottom: 1%;
-  --travel: -7%;
-  --drift: -5%;
-  mask-image: linear-gradient(90deg, transparent 49%, #000 63%);
+/* Each foreground sheet contains two arrangements. Anchor just one to the
+   ground beside the steps, sized relative to the height of the scene. */
+.venue-scene .venue-flowers {
+  width: 76cqh;
+  right: auto;
+  left: calc(var(--step-edge) - 57cqh);
+  bottom: calc(13% - 9.5cqh);
+  --travel: 9%;
+  --drift: -1.5%;
+  mask-image: linear-gradient(90deg, transparent 49%, #000 54%);
 }
 .event:last-child .venue-flowers {
-  right: -8%;
-  --drift: 5%;
-  mask-image: linear-gradient(90deg, #000 34%, transparent 50%);
+  left: calc(var(--path-edge) - 16.8cqh);
+  --drift: 1.5%;
+  mask-image: linear-gradient(90deg, #000 47%, transparent 50%);
+}
+/* On wide rows the cover crop brings the base of the steps lower. */
+@container (aspect-ratio > 5/2) {
+  .venue-scene .venue-flowers { bottom: calc(9% - 9.5cqh); }
 }
 @supports (animation-timeline: view()) and (animation-range: entry) {
   @media (prefers-reduced-motion: no-preference) {
-    .venue-scene img {
+    .venue-scene :is(img, .venue-ink) {
       animation: venue-depth linear both;
       animation-timeline: --venue;
       animation-range: entry 25% exit 75%;
@@ -123,6 +141,24 @@
     }
   }
 }
+/* Draw the building in ink, let the colour soak in, then lift the foreground.
+   The ink shares the landscape scroll timeline until it dissolves. */
+.venue-scene.awaiting-trace img { visibility: hidden; }
+.venue-ink { fill: none; stroke: #904824; stroke-linejoin: round; stroke-linecap: round; }
+.venue-ink path {
+  stroke-width: 2.6;
+  stroke-dasharray: 1;
+  animation: venue-line cubic-bezier(.32,0,.66,.65) both;
+}
+.venue-ink .venue-detail { stroke: #925323; stroke-width: 1.55; opacity: .78; }
+.venue-ink circle {
+  stroke: none;
+  fill: #fff7bd;
+  filter: drop-shadow(0 0 6px #ffb223);
+  animation: venue-lamp 340ms ease-out both;
+}
+@keyframes venue-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes venue-lamp { 0%, 100% { opacity: 0; } 30% { opacity: 1; } }
 .celebrations .event-grid .event:last-child { border-bottom: 0; }
 .morning-venue::after {
   content: "";
@@ -207,19 +243,16 @@
     right: -8%;
     --side-wash: linear-gradient(90deg, transparent 34%, #0001 48%, #000 66%, #000 85%, transparent);
   }
-  .venue-scene .venue-landscape { object-position: 66% 52%; }
-  .event:last-child .venue-flowers { width: 34%; right: -5%; bottom: -3%; }
 }
 @media (max-width: 700px) {
   .morning-venues { margin: 0 0 auto; max-width: none; }
   .celebrations { padding-inline: 0; }
   .venue-scene {
-    --side-wash: linear-gradient(90deg, transparent 33%, #0001 49%, #0004 56%, #000 73%);
+    --side-wash: linear-gradient(90deg, transparent 33%, #0001 49%, #0004 56%, #000 73%, #000 94%, transparent);
+    --art-width: 100%;
+    --step-edge: 60%;
+    --path-edge: 88%;
   }
-  .venue-scene .venue-landscape { width: 100%; object-position: 63% 52%; }
-  .venue-palms { width: 81%; top: 0; }
-  .venue-flowers { width: 56%; right: -22%; bottom: 3%; }
-  .event:last-child .venue-flowers { right: -39%; }
   .morning-venue { padding: 16px 16px 5px; }
   .celebrations .event-grid .event { padding: 10px 0 0 6%; min-height: clamp(210px, 30svh, 320px); }
   .morning-venue h3, .event-location .event-venue {
