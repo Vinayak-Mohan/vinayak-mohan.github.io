@@ -209,7 +209,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       const canAdvance = frame > 0 && closer && (Math.round(position) === frame || Math.sign(delta) === direction);
       // A very fast swipe can outrun the window. Show useful progress without
       // evicting nearby poses for a frame that's already far behind.
-      if (Math.abs(delta) > 12) {
+      if (Math.abs(delta) > 12 || (stride > 2 && Math.abs(delta) > 1)) {
         if (canAdvance) presentFrame(player, frame);
       } else if (!decoded.has(frame)) {
         let tile;
