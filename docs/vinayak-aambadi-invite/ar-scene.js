@@ -73,15 +73,11 @@ function gilding(parent,ink) {
         vUv=uv;
         vec2 p=uv-.5;
         vec3 q=position;
-        float edge=max(abs(p.x),abs(p.y));
         float lift=smoothstep(2.6,4.2,time)*(1.-smoothstep(5.,7.,time)*.72);
         float deity=1.-smoothstep(.045,.059,length(p-vec2(0.,.312)));
         q.z+=deity*.024*lift;
         q.xy+=deity*(p-vec2(0.,.312))*.18*lift;
-        float depth=.5+.5*sin(48.*p.x+44.*p.y-time*1.4);
-        q.z+=smoothstep(.384,.423,edge)*(1.-smoothstep(.45,.48,edge))*
-             (.004+.009*depth)*smoothstep(6.,10.,time);
-        q.z+=(1.-smoothstep(.26,.31,edge))*.003*smoothstep(10.,12.,time);
+        // The foil follows the ink plane. Raised objects have separate geometry.
         gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
       }`,
     fragmentShader:`
@@ -308,6 +304,8 @@ export async function createLetter(parent) {
     pendant(t,angle,view);
   }};
 }
+
+
 
 
 

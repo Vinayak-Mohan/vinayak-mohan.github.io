@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=petal2';
+import {createLetter} from './ar-scene.js?v=anchor3';
 
-import {createPoseFilter} from './ar-pose.js?v=petal2';
+import {createPoseFilter} from './ar-pose.js?v=anchor3';
 const video = document.querySelector('#camera');
 const canvas = document.querySelector('#stage');
 const status = document.querySelector('#status');
