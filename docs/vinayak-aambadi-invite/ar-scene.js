@@ -1,6 +1,6 @@
-import {makeCourtyard} from './ar-courtyard.js?v=hall10';
+import {makeCourtyard} from './ar-courtyard.js?v=hall11';
 import * as THREE from 'three';
-import {makeThali} from './ar-thali.js?v=hall10';
+import {makeThali} from './ar-thali.js?v=hall11';
 
 const tau = 2 * Math.PI;
 const rise = (t,start,duration) => THREE.MathUtils.smoothstep(t,start,start+duration);
@@ -123,12 +123,8 @@ function gilding(parent,ink) {
         float fill=frame?mix(.68,1.,line):.98;
         if(!frame&&!emblem) fill=.67+.33*max(sweep,hot);
 
-        float finish=1.-smoothstep(.0,.066,abs(p.x+.39-(time-16.35)*.47));
-        if(!frame&&!emblem){
-          gold=mix(gold,vec3(1.,.92,.62),finish*.84);
-          fill=mix(fill,.4+.6*finish,smoothstep(17.95,19.75,time));
-        }
         float amount=reveal*fill;
+        if(!preview && !frame && !emblem)amount*=1.-smoothstep(2.76,3.17,time);
         vec3 wine=vec3(.48,.023,.106);
         float shadow=texture2D(ink,vUv+vec2(-.001,.002)).a*.42*amount;
         float alpha=max(shadow,halo);

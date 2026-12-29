@@ -7,16 +7,12 @@ const ease=(t,a,b)=>T.MathUtils.smootherstep(t,a,b);
 // Snapshot only the visible page, once per opening. Keep it in memory on the
 // device and release the backing texture when the paper has closed.
 function paperDoors(parent,ink,room){
-  const snapshot=document.createElement('canvas');
-  const pen=snapshot.getContext('2d',{alpha:false});
-  const texture=new T.CanvasTexture(snapshot);
-  texture.generateMipmaps=false;
-  texture.minFilter=T.LinearFilter;
+  let capturedPage=null;
   const coordinates=new T.Matrix4();
   const uniforms={
-    original:{value:texture},print:{value:ink},room:{value:room},
+    original:{value:ink},print:{value:ink},room:{value:room},
     projectCard:{value:coordinates},opening:{value:0},rim:{value:0},
-    live:{value:false},warmth:{value:0}
+    live:{value:false},warmth:{value:0},signature:{value:0}
   };
   const material=new T.ShaderMaterial({
     uniforms,transparent:true,depthWrite:false,
@@ -30,7 +26,7 @@ function paperDoors(parent,ink,room){
       varying vec2 paper;
       uniform mat4 projectCard;
       uniform sampler2D original,print,room;
-      uniform float opening,rim,warmth;
+      uniform float opening,rim,warmth,signature;
       uniform bool live;
       void main(){
         float side=paper.x<0. ? -1. : 1.;
@@ -43,6 +39,7 @@ function paperDoors(parent,ink,room){
         float dark=1.-smoothstep(.078,.33,length(paper));
         hall*=1.-.58*dark*warmth;
         hall+=vec3(.52,.28,.09)*glow*(1.-opening);
+        float lettering=0.;
         if(dist>seam){
           float span=max(.0001,.38-seam);
           float fold=(dist-seam)/span;
@@ -52,6 +49,12 @@ function paperDoors(parent,ink,room){
           vec2 inkUV=p/vec2(1.,.986)+.5;
           vec3 page=live?texture2D(original,q.xy/q.w*.5+.5).rgb:
             mix(vec3(1.,.95,.83),vec3(.49,.02,.08),texture2D(print,inkUV).a);
+          // Follow the actual red calligraphy as the letter becomes readable.
+          float names=1.-smoothstep(.068,.087,abs(p.y-.066));
+          float inkStrength=smoothstep(.055,.225,page.r-page.g);
+          float glint=1.-smoothstep(.005,.072,abs(p.x+.39-signature*.78));
+          lettering=names*inkStrength*glint*sin(signature*3.14159);
+          page=mix(page,vec3(1.,.74,.25),lettering);
           float shade=sin(fold*3.14159);
           hall=page*(1.-.62*shade*opening)+vec3(1.,.78,.4)*.22*opening*pow(shade,7.);
         }
@@ -59,7 +62,7 @@ function paperDoors(parent,ink,room){
         float edge=exp(-abs(dist-seam)*470.)+.38*exp(-abs(dist-seam)*85.);
         float beam=exp(-140.*dist)*rim*(1.-smoothstep(0.,.19,opening));
         hall+=gilding*(edge*rim*(1.-smoothstep(.88,1.,opening))+beam);
-        gl_FragColor=vec4(hall,max(rim,opening));
+        gl_FragColor=vec4(hall,max(max(rim,opening),lettering));
       }`
   });
   const panel=new T.Mesh(new T.PlaneGeometry(.76,.758),material);
@@ -67,35 +70,38 @@ function paperDoors(parent,ink,room){
   panel.position.z=.0004;
   parent.add(panel);
 
-  snapshot.width=snapshot.height=1;
-  let captured=false;
+  function release(){
+    if(!capturedPage)return;
+    uniforms.original.value=ink;
+    capturedPage.dispose();
+    capturedPage=null;
+  }
   return (t,frame,projection)=>{
     const reveal=ease(t,3.04,5.48),close=ease(t,14.48,16.82);
-    panel.visible=t>2.72 && t<17.06;
+    panel.visible=t>2.72 && t<18.53;
     if(!panel.visible){
-      if(snapshot.width>1){
-        snapshot.width=snapshot.height=1;
-        texture.dispose();
-      }
-      captured=false;
+      release();
       return;
     }
     const open=reveal-close;
+    uniforms.signature.value=ease(t,16.78,18.52);
     uniforms.opening.value=open;
     uniforms.rim.value=ease(t,2.72,3.14)*(1-ease(t,16.78,17.06));
     uniforms.warmth.value=ease(t,8.36,10.42)-ease(t,12.05,14.13);
     uniforms.live.value=Boolean(frame && open<1);
-    if(frame && !captured && open<1){
-      if(snapshot.width!==frame.width || snapshot.height!==frame.height){
-        snapshot.width=frame.width;
-        snapshot.height=frame.height;
-      }
-      pen.drawImage(frame,0,0);
-      texture.needsUpdate=true;
+    if(open===1 || !frame){
+      release();
+    }else if(!capturedPage){
+      const page=document.createElement("canvas");
+      page.width=frame.width;
+      page.height=frame.height;
+      page.getContext("2d",{alpha:false}).drawImage(frame,0,0);
+      capturedPage=new T.CanvasTexture(page);
+      capturedPage.generateMipmaps=false;
+      capturedPage.minFilter=T.LinearFilter;
+      uniforms.original.value=capturedPage;
       coordinates.copy(projection);
-      captured=true;
     }
-    if(open===1)captured=false;
   };
 }
 
