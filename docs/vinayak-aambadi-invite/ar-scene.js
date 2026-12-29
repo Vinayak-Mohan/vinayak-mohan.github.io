@@ -1,56 +1,152 @@
 import * as THREE from 'three';
+import {makeThali} from './ar-thali.js?v=petal2';
 
 const tau = 2 * Math.PI;
 const rise = (t,start,duration) => THREE.MathUtils.smoothstep(t,start,start+duration);
 const paperHeight = 1262/1280;
 
-function layer(parent, map, width, height, order) {
-  const material = new THREE.MeshBasicMaterial({map, transparent:true, depthWrite:false, side:THREE.DoubleSide});
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width,height),material);
-  mesh.renderOrder = order;
-  parent.add(mesh);
-  return mesh;
+// Measure distance along connected ink once. This makes the highlight follow
+// curls and letter strokes even when they double back on themselves.
+function traceMap(image) {
+  const w=640,h=480;
+  const c=document.createElement('canvas');
+  c.width=w;c.height=h;
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(image,320,170,w,h,0,0,w,h);
+  const rgba=ctx.getImageData(0,0,w,h).data;
+  const distance=new Uint16Array(w*h), queue=new Int32Array(w*h);
+  const timing=new Uint8Array(w*h);
+  const neighbours=[1,-1,w,-w,w+1,w-1,-w+1,-w-1];
+  // Visit the emblem from the crown down and the calligraphy from left to right.
+  for(const [left,top,width,height,vertical] of [
+    [250,4,137,123,true],[207,283,230,81,false],[285,370,67,30,false],[10,400,620,74,false]
+  ]){
+    for(let i=0;i<width*height;i++){
+      const x=vertical?i%width:Math.floor(i/height);
+      const y=vertical?Math.floor(i/width):i%height;
+      const seed=(y+top)*w+left+x;
+      if(distance[seed]||rgba[seed*4+3]<35)continue;
+      let head=0,tail=1;
+      queue[0]=seed;
+      distance[seed]=1;
+      let extent=0;
+      while(head<tail){
+        const k=queue[head++];
+        extent=Math.max(extent,vertical?Math.floor(k/w)-top:k%w-left);
+        for(const delta of neighbours){
+          const q=k+delta;
+          if(!distance[q]&&rgba[q*4+3]>=35){
+            queue[tail++]=q;
+            distance[q]=distance[k]+1;
+          }
+        }
+      }
+      const origin=vertical?y:x;
+      for(let j=0;j<tail;j++){
+        const k=queue[j];
+        const along=origin+(extent-origin)*distance[k]/distance[queue[tail-1]];
+        const axis=vertical?Math.floor(k/w)-top:k%w-left;
+        timing[k]=Math.max(1,Math.min(255,255*(.8*along+.2*axis)/(vertical?height:width)));
+      }
+    }
+  }
+  // Give antialiased stroke edges the time of their nearest ink.
+  for(let k=0;k<timing.length;k++){
+    if(!distance[k])continue;
+    for(const delta of neighbours)if(!distance[k+delta])timing[k+delta]=timing[k];
+  }
+  const tex=new THREE.DataTexture(timing,w,h,THREE.RedFormat);
+  tex.needsUpdate=true;
+  return tex;
 }
 
-// A travelling foil reflection follows the red ink, including the fine stems.
-function gilding(parent, ink) {
-  const foil = new THREE.ShaderMaterial({
-    transparent:true,depthWrite:false,
-    uniforms:{ink:{value:ink}, time:{value:0}, preview:{value:false}},
+// The mask contains only the printed vines, the emblem and the original script.
+// Offset the relief in real depth, leaving the ink underneath on the paper.
+function gilding(parent,ink) {
+  const uniforms={trace:{value:traceMap(ink.image)},ink:{value:ink},time:{value:0},preview:{value:false},angle:{value:0}};
+  const foil=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms,
     vertexShader:`
+      uniform float time;
       varying vec2 vUv;
       void main(){
         vUv=uv;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        vec2 p=uv-.5;
+        vec3 q=position;
+        float edge=max(abs(p.x),abs(p.y));
+        float lift=smoothstep(2.6,4.2,time)*(1.-smoothstep(5.,7.,time)*.72);
+        float deity=1.-smoothstep(.045,.059,length(p-vec2(0.,.312)));
+        q.z+=deity*.024*lift;
+        q.xy+=deity*(p-vec2(0.,.312))*.18*lift;
+        float depth=.5+.5*sin(48.*p.x+44.*p.y-time*1.4);
+        q.z+=smoothstep(.384,.423,edge)*(1.-smoothstep(.45,.48,edge))*
+             (.004+.009*depth)*smoothstep(6.,10.,time);
+        q.z+=(1.-smoothstep(.26,.31,edge))*.003*smoothstep(10.,12.,time);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
       }`,
     fragmentShader:`
-      uniform sampler2D ink;
-      uniform float time;
+      uniform sampler2D ink,trace;
+      uniform float time,angle;
       uniform bool preview;
       varying vec2 vUv;
       void main(){
         vec2 p=vUv-.5;
-        float a=texture2D(ink,vUv).a;
         float edge=max(abs(p.x),abs(p.y));
-        float around=abs(atan(p.x,p.y))/3.141593;
-        float delay=edge>.37 ? .35+around*2.2 : (p.y>.23 ? .05 : 2.5+vUv.x*1.1-p.y*3.);
-        float wave=time-delay;
-        float reveal=smoothstep(0.,.38,wave);
-        float flash=exp(-pow(abs(wave-.38)*4.,2.));
-        float shine=pow(max(0.,cos(13.*p.x+7.*p.y-time*2.3)),8.);
-        vec3 gold=mix(vec3(.74,.34,.046),vec3(1.,.83,.39),.5+.5*sin(p.x*21.+p.y*31.-time));
-        gold+=vec3(.3,.35,.52)*(flash+shine);
-        float opacity=reveal*(.84+.16*shine)*(1.-smoothstep(13.,15.,time));
+        float a=texture2D(ink,vUv).a;
+        bool frame=edge>.368;
+        bool emblem=!frame && p.y>.223;
+        vec2 d=p-vec2(-.002,.312);
+        float radial=length(d);
+        float phase=atan(d.y,d.x+.000001);
+        float halo=(1.-smoothstep(.008,.063,radial))*smoothstep(.6,1.6,time);
+        float rays=pow(.5+.5*cos(24.*phase-time*.5),4.);
+        halo*=.25+.34*rays+.36*(1.-smoothstep(3.5,6.,time));
+        float around=abs(atan(p.x+.000001,p.y))/3.141593;
+        float line=1.-smoothstep(.004,.009,min(abs(edge-.382),abs(edge-.474)));
+        float start=0.;
+        vec2 lookup=(vec2(vUv.x,1.-vUv.y)*vec2(1280.,1262.)-vec2(320.,170.))/vec2(640.,480.);
+        float path=texture2D(trace,lookup).r;
+        if(frame){
+          start=3.+around*3.35+(1.-line)*(1.88+.6*sin(edge*32.+around*12.));
+        }else if(emblem){
+          start=.58+2.48*path;
+        }else{
+          start=p.y>.079?7.95+path*1.5:(p.y>.049?9.33+path*.56:9.83+path*2.26);
+        }
+        float age=time-start;
+        float reveal=smoothstep(0.,.19,age);
+        float hot=1.-smoothstep(0.,.27,abs(age-.17));
+        float sweep=pow(max(0.,cos(15.*p.x+6.*p.y-time*1.57+angle*5.)),12.);
+        vec2 px=vec2(.0012,-.0012);
+        float bevel=texture2D(ink,vUv+px).a-texture2D(ink,vUv-px).a;
+        float grain=.5+.5*sin(67.*p.x+123.*p.y+sin(33.*p.y+time*.52)+angle*4.);
+        float light=clamp(.17+.5*grain+.42*bevel+.74*sweep,0.,1.);
+        vec3 gold=mix(vec3(.46,.18,.034),vec3(1.,.737,.24),light);
+        gold=mix(gold,vec3(1.,.975,.764),max(hot,smoothstep(.81,1.,light)));
+        float fill=frame?mix(.68,1.,line):.98;
+        if(!frame&&!emblem) fill=.67+.33*max(sweep,hot);
+        float amount=reveal*fill;
+        vec3 wine=vec3(.48,.023,.106);
+        float shadow=texture2D(ink,vUv+vec2(-.001,.002)).a*.42*amount;
+        float alpha=max(shadow,halo);
+        vec3 color=mix(vec3(.26,.075,.012),vec3(1.,.79,.33),step(shadow,halo));
         if(preview){
-          vec3 paper=vec3(1.,.937,.813)-.12*dot(p,p);
-          gl_FragColor=vec4(mix(paper,mix(vec3(.5,.022,.092),gold,opacity),a),1.);
-        } else gl_FragColor=vec4(gold,a*opacity);
+          vec3 paper=vec3(1.,.95,.83)-.10*dot(p,p);
+          color=mix(paper,color,alpha);
+          color=mix(color,mix(wine,gold,amount),a);
+          alpha=1.;
+        }else{
+          float coverage=a*amount;
+          alpha=coverage+alpha*(1.-coverage);
+          color=mix(color,gold,coverage/max(alpha,.00001));
+        }
+        gl_FragColor=vec4(color,alpha);
       }`
   });
-  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(1,paperHeight),foil);
-  sheet.renderOrder = -5;
+  const sheet=new THREE.Mesh(new THREE.PlaneGeometry(1,paperHeight,108,108),foil);
+  sheet.renderOrder=-5;
   parent.add(sheet);
-  return foil.uniforms;
+  return uniforms;
 }
 
 // Curved petals share one geometry and one draw call for all four rosettes.
@@ -65,37 +161,25 @@ function garden(parent) {
   geometry.computeVertexNormals();
   const blooms = new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({
     side:THREE.DoubleSide,roughness:.58
-  }),4*24+42);
+  }),42);
   blooms.frustumCulled=false;
   parent.add(blooms);
   const pose = new THREE.Object3D();
   const colours = [0xa8123d,0xe54662,0xffdfae,0xffb849];
-  const corners = [[-.433,.429],[.43,.43],[-.43,-.427],[.43,-.426]];
-  for(let i=0;i< blooms.count;i++){
-    const ring = i<96 ? Math.floor((i%24)/8) : i%3;
-    blooms.setColorAt(i,new THREE.Color(colours[ring]));
-  }
+  for(let i=0;i<42;i++)blooms.setColorAt(i,new THREE.Color(colours[i%4===0?1:2]));
   return t=>{
     let index=0;
-    for(const [x,y] of corners){
-      const opening=rise(t,y>0?.7:2.1,1.65)*(1-rise(t,13,1.8));
-      for(let j=0;j<24;j++){
-        const ring=Math.floor(j/8);
-        const angle=j*tau/8+ring*.39;
-        pose.position.set(x,y,.005+ring*.006);
-        pose.rotation.set(1.32-opening*(1.29-ring*.29)+.055*Math.sin(t*1.7+j),0,angle,'ZXY');
-        pose.scale.setScalar(.067*opening*(1-ring*.23));
-        pose.updateMatrix();
-        blooms.setMatrixAt(index++,pose.matrix);
-      }
-    }
     for(let j=0;j<42;j++){
       const phase=j*2.39996;
-      const age=((t*.145+j*.618)%1);
-      const drift=.36*Math.cos(phase)+.056*Math.sin(age*6+phase);
-      pose.position.set(drift,.42-age*.87,.018+.22*Math.sin(age*Math.PI)*(.55+.4*Math.sin(phase)));
-      pose.rotation.set(phase+age*7,age*9,age*4+phase);
-      pose.scale.setScalar((.012+j%4*.003)*Math.sin(age*Math.PI)*rise(t,2,2)*(1-rise(t,12,2)));
+      const elapsed=t-15.85-j*.082;
+      const age=Math.min(1,Math.max(0,elapsed)/(3.2+.65*Math.sin(phase)));
+      const breeze=Math.max(0,elapsed-5)%8/8;
+      const falling=j<10 && elapsed>5;
+      const f=falling?breeze:age;
+      const drift=.376*Math.cos(phase)+.043*Math.sin(f*6+phase);
+      pose.position.set(drift,.42-f*(.817+.052*Math.cos(phase)),.012+(.31+.08*Math.sin(phase))*(1-f));
+      pose.rotation.set((1-f)*Math.sin(phase+f*7),(1-f)*Math.cos(phase+f*9),f*4+phase);
+      pose.scale.setScalar((.012+j%4*.003)*rise(f,0,.12)*(j<10?1-rise(f,.86,.14):1));
       pose.updateMatrix();
       blooms.setMatrixAt(index++,pose.matrix);
     }
@@ -164,7 +248,7 @@ function tendrils(parent) {
   }
   return t=>{
     material.uniforms.time.value=t;
-    material.uniforms.growth.value=1.1*rise(t,2.5,2.25)*(1-rise(t,12.4,2));
+    material.uniforms.growth.value=1.1*rise(t,5.9,3.25);
   };
 }
 
@@ -177,7 +261,7 @@ function glints(parent) {
     vertexShader:`
       void main(){
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-        gl_PointSize=3.+7.*abs(sin(position.x*61.+position.y*40.));
+        gl_PointSize=2.+5.*abs(sin(position.x*61.+position.y*40.));
       }`,
     fragmentShader:`
       uniform float intensity;
@@ -192,11 +276,11 @@ function glints(parent) {
   points.renderOrder=9;
   parent.add(points);
   return t=>{
-    material.uniforms.intensity.value=rise(t,.15,.5)*(1-rise(t,13,1.6));
+    material.uniforms.intensity.value=.59*rise(t,4,2);
     for(let i=0;i<positions.count;i++){
-      const a=i*2.39996+t*.21;
+      const a=i*2.39996+t*.019;
       const r=.44/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a)));
-      const h=(i*.618+t*.17)%1;
+      const h=(i*.41421356+t*.09)%1;
       positions.setXYZ(i,r*Math.cos(a)*(1-h*.21),r*Math.sin(a)*(1-h*.21),.006+h*.19);
     }
     positions.needsUpdate=true;
@@ -205,61 +289,27 @@ function glints(parent) {
 
 export async function createLetter(parent) {
   const loader=new THREE.TextureLoader();
-  const [ink,arch,...people]=await Promise.all([
-    'letter-ink.png','ceremonial-arch.webp','couple-walking-rear-v2.webp',
-    'couple-embrace-rear-v2.webp','couple-swing-rear-v2.webp'
-  ].map(file=>loader.loadAsync('assets/'+file)));
-  for(const map of [arch,...people]) map.colorSpace=THREE.SRGBColorSpace;
+  const [ink,art]=await Promise.all(['letter-ink.png','ela-thali.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
-  const flowers=garden(parent);
-  const scrolls=tendrils(parent);
-  const light=new THREE.DirectionalLight(0xffefdc,2);
-  light.position.set(-1,2,4);
-  parent.add(new THREE.AmbientLight(0xffeddc,1.4),light);
-  const stars=glints(parent);
-  const theatre=new THREE.Group();
-  parent.add(theatre);
-  theatre.position.set(0,-.19,.015);
-  const canopy=layer(theatre,arch,.66,.66*arch.image.height/arch.image.width,2);
-  canopy.position.y=canopy.geometry.parameters.height/2;
-  const figures=people.map(map=>{
-    const figure=layer(theatre,map,.246,.246*map.image.height/map.image.width,4);
-    figure.position.set(0,figure.geometry.parameters.height/2,.045);
-    return figure;
-  });
-  const glow=document.createElement('canvas');
-  glow.width=glow.height=256;
-  const ctx=glow.getContext('2d');
-  const fade=ctx.createRadialGradient(128,128,10,128,128,128);
-  fade.addColorStop(0,'#fff2c6');fade.addColorStop(.61,'#ffe4b0ff');fade.addColorStop(1,'#ffcf7600');
-  ctx.fillStyle=fade;ctx.fillRect(0,0,256,256);
-  const haze=new THREE.CanvasTexture(glow);
-  haze.colorSpace=THREE.SRGBColorSpace;
-  const halo=layer(theatre,haze,.84,.7,1);
-  halo.position.set(0,.22,-.008);
-  const blessing=layer(parent,halo.material.map,.25,.25,-6);
-  blessing.position.set(0,.307,.001);
-  return {update(seconds,viewAngle,preview){
-    const t=seconds%15;
+  const flowers=garden(parent),scrolls=tendrils(parent),stars=glints(parent);
+  const pendant=makeThali(parent,art);
+  const key=new THREE.DirectionalLight(0xfff3db,2.6);
+  key.position.set(-1,2,3);
+  const rim=new THREE.DirectionalLight(0xffe1b9,1.8);
+  rim.position.set(2,-1,1);
+  parent.add(new THREE.AmbientLight(0xfff4e7,1.25),key,rim,key.target,rim.target);
+  return {update(t,angle,preview,view){
     foil.time.value=t;
     foil.preview.value=preview;
+    foil.angle.value=angle;
     flowers(t);
     scrolls(t);
     stars(t);
-    blessing.material.opacity=.7*rise(t,0,.4)*(1-rise(t,2,1.6));
-    const open=rise(t,4.1,1.55)*(1-rise(t,12.95,1.65));
-    theatre.visible=open>0;
-    // Keep the pop-up legible when the phone looks straight down at the paper.
-    theatre.rotation.x=Math.min(Math.PI/2,viewAngle+.41)*open;
-    theatre.scale.setScalar(.75+.25*open);
-    canopy.material.opacity=open;
-    halo.material.opacity=open;
-    figures.forEach((figure,i)=>{
-      const entrance=rise(t,4.95+i*2.65,.65);
-      figure.material.opacity=entrance*(1-rise(t,7.53+i*2.65,.5));
-      figure.visible=figure.material.opacity>.001;
-      figure.position.y=figure.geometry.parameters.height/2-.055*(1-entrance);
-      figure.rotation.z=i===2?.035*Math.sin(2.4*t):0;
-    });
+    pendant(t,angle,view);
   }};
 }
+
+
+
+
+

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=letter1';
+import {createLetter} from './ar-scene.js?v=petal2';
 
+import {createPoseFilter} from './ar-pose.js?v=petal2';
 const video = document.querySelector('#camera');
 const canvas = document.querySelector('#stage');
 const status = document.querySelector('#status');
@@ -8,12 +9,13 @@ const guide = document.querySelector('#guide');
 const scene = new THREE.Scene();
 const anchor = new THREE.Group();
 scene.add(anchor);
+const pose=createPoseFilter(anchor);
 const camera = new THREE.PerspectiveCamera();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const preview = new URLSearchParams(location.search).has('preview');
 let renderer, letter, tracker, stream, generation = 0;
 let startTime = 0, lostTime = 0;
-let targetData;
+let targetData, staticFrame=false;
 
 function resize() {
   const aspect = canvas.clientWidth / canvas.clientHeight;
@@ -30,25 +32,29 @@ function resize() {
     camera.fov = 38;
     camera.near = .01;
     camera.far = 20;
-    const distance = 1.97 / Math.min(1, aspect);
+    const distance = 1.82 / Math.min(1, aspect);
     camera.position.set(0, -.62 * distance, .785 * distance);
     camera.lookAt(0, 0, .06);
   }
   camera.updateProjectionMatrix();
 }
 
+const inverse=new THREE.Matrix4(), view=new THREE.Vector3();
 function draw(now) {
   if (anchor.visible) {
-    const seconds = reduced.matches ? 7 : (now - startTime) / 1000;
-    const normal = new THREE.Vector3(0,0,1).transformDirection(anchor.matrix);
-    const view = camera.position.clone().sub(new THREE.Vector3().setFromMatrixPosition(anchor.matrix)).normalize();
-    letter.update(seconds, Math.acos(THREE.MathUtils.clamp(normal.dot(view),0,1)), !tracker);
+    if(tracker) pose.render(now);
+    const seconds = reduced.matches ? 23 : (now - startTime) / 1000;
+    inverse.copy(anchor.matrix).invert();
+    view.copy(camera.position).applyMatrix4(inverse).normalize();
+    if (!staticFrame || !reduced.matches || tracker) letter.update(seconds, Math.acos(THREE.MathUtils.clamp(view.z,0,1)), !tracker, view);
   }
+  staticFrame=reduced.matches;
   renderer.render(scene, camera);
 }
 
 function stop() {
   generation++;
+  staticFrame=false;
   renderer?.setAnimationLoop(null);
   tracker?.dispose();
   tracker = null;
@@ -114,10 +120,7 @@ async function scan() {
       onUpdate({type,worldMatrix}) {
         if (token !== generation || type !== 'updateMatrix') return;
         const found = Boolean(worldMatrix);
-        if (found) {
-          anchor.matrix.fromArray(worldMatrix).multiply(centre);
-          anchor.matrixWorldNeedsUpdate = true;
-        }
+        if (found && !pose.accept(worldMatrix,centre,!anchor.visible)) return;
         if (found === anchor.visible) return;
         const now = performance.now();
         if (!found) lostTime = now;
@@ -145,7 +148,7 @@ async function scan() {
 async function init() {
   try {
     renderer = new THREE.WebGLRenderer({canvas,alpha:true,antialias:true});
-    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    renderer.setPixelRatio(Math.min(Math.max(1.5,devicePixelRatio),2));
     anchor.matrixAutoUpdate = false;
     letter = await createLetter(anchor);
     window.addEventListener('resize',resize);
@@ -165,3 +168,6 @@ async function init() {
   }
 }
 init();
+
+
+
