@@ -124,6 +124,7 @@ export function createPaperLock(tracker,image){
   const focal=tracker.getProjectionMatrix()[5]*height/2;
   const gray=new Uint8Array(w*height);
   const matrix=new Matrix4();
+  const horizontal=new Vector3(),vertical=new Vector3(),normal=new Vector3();
   let previous=null;
   let attempt=0;
   return (world,centre,reset,frame)=>{
@@ -233,13 +234,24 @@ export function createPaperLock(tracker,image){
     }
     previous=locked;
     const [a,b,c,d,f,g,m,n]=locked;
-    // Preserve the support plane's projective mapping. Keep the normal for
-    // elevated objects so they still show depth when seen from the side.
+    // Reconstruct the depth axis from the same print fit as the two paper axes.
+    // The recognition matrix may be stale or entirely absent during a tilt.
     for(const [i,x,y,z] of [[0,a,d,m],[4,b,f,n],[12,c,g,1]]){
       e[i]=(x-w*.5*z)*range/focal;
       e[i+1]=(height*.5*z-y)*range/focal;
       e[i+2]=-z*range;
     }
+    horizontal.setFromMatrixColumn(matrix,0);
+    vertical.setFromMatrixColumn(matrix,1);
+    normal.crossVectors(horizontal,vertical);
+    const area=normal.length();
+    if(!Number.isFinite(area) || area<1e-8 || normal.z<=0){
+      previous=null;
+      return null;
+    }
+    normal.multiplyScalar(1/Math.sqrt(area));
+    normal.toArray(e,8);
     return matrix;
   };
 }
+

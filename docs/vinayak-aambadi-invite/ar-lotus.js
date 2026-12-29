@@ -58,7 +58,7 @@ const fragmentShader=`
     gl_FragColor=vec4(mix(ruby*occlusion,metal,wire),1.);
   }`;
 
-export function makeLotuses(parent){
+export function makeLotuses(parent,relief){
   const time={value:0};
   const material=new T.ShaderMaterial({transparent:true,depthWrite:true,side:T.DoubleSide,
     uniforms:{t:time},vertexShader,fragmentShader});
@@ -79,19 +79,19 @@ export function makeLotuses(parent){
     petals.frustumCulled=false;
     petals.renderOrder=4;
     petals.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    parent.add(petals);
+    (large ? relief : parent).add(petals);
     let index=0;
     for(const _ of roots)rings.forEach((n,r)=>{
       for(let i=0;i<n;i++)petals.setColorAt(index++,new T.Color(r,0,0));
     });
     return (t)=>{
       const close=large?smooth(t,16.15,17.65):0;
-      petals.visible=large?t>11.92&&close<1:t>4.25;
+      petals.visible=large?t>11.92&&close<1:t>5.56;
       if(!petals.visible)return;
       let k=0;
       roots.forEach(([x,y],id)=>{
-        const start=large?11.92:(y>0?4.25:6.14)+.13*(id%2);
-        const radius=(large?.265:.062)*smooth(t,start,start+.96)*(1-close);
+        const start=large?11.92:(y>0?5.56:7.17)+.13*(id%2);
+        const radius=(large?.215:.062)*smooth(t,start,start+.96)*(1-close);
         const height=large?.033:.001;
         rings.forEach((n,r)=>{
           for(let i=0;i<n;i++){
@@ -128,7 +128,7 @@ export function makeLotuses(parent){
   const gems=new T.InstancedMesh(new T.SphereGeometry(1,10,8),pearlMaterial,48);
   gems.frustumCulled=false;
   gems.renderOrder=5;
-  parent.add(gems);
+  relief.add(gems);
   for(let i=0;i<48;i++)gems.setColorAt(i,new T.Color(i%3===0?0xfff4de:0xe79b26));
   const small=flower(corners,false),main=flower(center,true);
   return (t)=>{
@@ -150,10 +150,12 @@ export function makeLotuses(parent){
       }
       gems.instanceMatrix.needsUpdate=true;
     }
-    pearls.visible=t>4.98;
+    pearls.visible=t>6.29;
     pearls.instanceMatrix.needsUpdate=true;
   };
 }
+
+
 
 
 

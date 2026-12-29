@@ -1,5 +1,6 @@
+import {makeCourtyard} from './ar-courtyard.js?v=hall10';
 import * as THREE from 'three';
-import {makeThali} from './ar-thali.js?v=plane5';
+import {makeThali} from './ar-thali.js?v=hall10';
 
 const tau = 2 * Math.PI;
 const rise = (t,start,duration) => THREE.MathUtils.smoothstep(t,start,start+duration);
@@ -103,11 +104,11 @@ function gilding(parent,ink) {
         vec2 lookup=(vec2(vUv.x,1.-vUv.y)*vec2(1280.,1262.)-vec2(320.,170.))/vec2(640.,480.);
         float path=texture2D(trace,lookup).r;
         if(frame){
-          start=3.+around*3.35+(1.-line)*(1.88+.6*sin(edge*32.+around*12.));
+          start=1.35+around*3.12+(1.-line)*(1.25+.38*sin(edge*32.+around*12.));
         }else if(emblem){
-          start=.58+2.48*path;
+          start=.14+1.58*path;
         }else{
-          start=p.y>.079?7.95+path*1.5:(p.y>.049?9.33+path*.56:9.83+path*2.26);
+          start=p.y>.079?1.68+path*.79:(p.y>.049?2.34+path*.18:2.4+path*.75);
         }
         float age=time-start;
         float reveal=smoothstep(0.,.19,age);
@@ -121,6 +122,12 @@ function gilding(parent,ink) {
         gold=mix(gold,vec3(1.,.975,.764),max(hot,smoothstep(.81,1.,light)));
         float fill=frame?mix(.68,1.,line):.98;
         if(!frame&&!emblem) fill=.67+.33*max(sweep,hot);
+
+        float finish=1.-smoothstep(.0,.066,abs(p.x+.39-(time-16.35)*.47));
+        if(!frame&&!emblem){
+          gold=mix(gold,vec3(1.,.92,.62),finish*.84);
+          fill=mix(fill,.4+.6*finish,smoothstep(17.95,19.75,time));
+        }
         float amount=reveal*fill;
         vec3 wine=vec3(.48,.023,.106);
         float shadow=texture2D(ink,vUv+vec2(-.001,.002)).a*.42*amount;
@@ -167,7 +174,7 @@ function garden(parent) {
     let index=0;
     for(let j=0;j<42;j++){
       const phase=j*2.39996;
-      const elapsed=t-15.85-j*.082;
+      const elapsed=t-14.54-j*.062;
       const age=Math.min(1,Math.max(0,elapsed)/(3.2+.65*Math.sin(phase)));
       const breeze=Math.max(0,elapsed-5)%8/8;
       const falling=j<10 && elapsed>5;
@@ -244,7 +251,7 @@ function tendrils(parent) {
   }
   return t=>{
     material.uniforms.time.value=t;
-    material.uniforms.growth.value=1.1*rise(t,5.9,3.25);
+    material.uniforms.growth.value=1.1*rise(t,2.15,3.6);
   };
 }
 
@@ -285,30 +292,29 @@ function glints(parent) {
 
 export async function createLetter(parent) {
   const loader=new THREE.TextureLoader();
-  const [ink,art]=await Promise.all(['letter-ink.png','ela-thali.webp'].map(name=>loader.loadAsync('assets/'+name)));
+  const [ink,art,room]=await Promise.all(['letter-ink.png','ela-thali.webp','nalukettu-dusk.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
+  const courtyard=makeCourtyard(parent,ink,room);
   const flowers=garden(parent),scrolls=tendrils(parent),stars=glints(parent);
-  const pendant=makeThali(parent,art);
+  // Keep the centre jewellery and bloom at the same shallow relief in AR.
+  // Scale depth only so the artwork retains its printed footprint.
+  const relief=new THREE.Object3D();
+  parent.add(relief);
+  const pendant=makeThali(parent,art,relief);
   const key=new THREE.DirectionalLight(0xfff3db,2.6);
   key.position.set(-1,2,3);
   const rim=new THREE.DirectionalLight(0xffe1b9,1.8);
   rim.position.set(2,-1,1);
   parent.add(new THREE.AmbientLight(0xfff4e7,1.25),key,rim,key.target,rim.target);
-  return {inkImage:ink.image,update(t,angle,preview,view){
+  return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){
+    relief.scale.z=preview ? 1 : .085;
+    courtyard(t,frame,projection);
     foil.time.value=t;
     foil.preview.value=preview;
     foil.angle.value=angle;
     flowers(t);
     scrolls(t);
     stars(t);
-    pendant(t,view);
+    pendant(t+3.55,view);
   }};
 }
-
-
-
-
-
-
-
-

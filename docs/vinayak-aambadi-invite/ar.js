@@ -1,6 +1,6 @@
-import {createPaperLock} from './ar-paper.js?v=print8';
+import {createPaperLock} from './ar-paper.js?v=centre9';
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=print8';
+import {createLetter} from './ar-scene.js?v=hall10';
 
 
 const video = document.querySelector('#camera');
@@ -42,6 +42,7 @@ function resize() {
     // Match the centre crop applied to the camera by object-fit: cover.
     const crop = Math.min(1, tracker.inputWidth / tracker.inputHeight / aspect);
     const projection = tracker.getProjectionMatrix();
+    sensorProjection.fromArray(projection);
     camera.fov = 2 * Math.atan(crop / projection[5]) * 180 / Math.PI;
     camera.near = 10;
     camera.far = 100000;
@@ -57,14 +58,16 @@ function resize() {
 }
 
 const inverse=new THREE.Matrix4(), view=new THREE.Vector3();
+const printProjection=new THREE.Matrix4(),sensorProjection=new THREE.Matrix4();
 function draw(now) {
   if(tracker && anchor.visible && now-lastMatch>holdMs)loseCard(now);
   if (anchor.visible) {
 
     const seconds = reduced.matches ? 23 : (now - startTime) / 1000;
+    if(tracker)printProjection.multiplyMatrices(sensorProjection,anchor.matrix);
     inverse.copy(anchor.matrix).invert();
     view.copy(camera.position).applyMatrix4(inverse).normalize();
-    if (!staticFrame || !reduced.matches || tracker) letter.update(seconds, Math.acos(THREE.MathUtils.clamp(view.z,0,1)), !tracker, view);
+    if (!staticFrame || !reduced.matches || tracker) letter.update(seconds, Math.acos(THREE.MathUtils.clamp(view.z,0,1)), !tracker, view, tracker ? matchedFrame : null,printProjection);
   }
   staticFrame=reduced.matches;
   renderer.render(scene, camera);
