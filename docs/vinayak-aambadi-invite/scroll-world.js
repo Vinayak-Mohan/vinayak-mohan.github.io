@@ -1,7 +1,6 @@
 import {FramePlayhead} from './frame-playhead.mjs?v=20261024-direct';
 
-/* The latest scroll position chooses the frame directly, at display refresh rate.
-   Decoders may finish later, but can only draw the latest requested position. */
+/* Follow the scroll at display refresh rate. Only the garland scene eases fast swipes. */
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
 const economical = navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType || '');
 const clamp = value => Math.max(0, Math.min(1, value));
@@ -43,6 +42,33 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   // A bounded window of native-size frames for sub-frame scrolling and reversals.
   const decoded = new Map();
   let lastDestination = 0, stride = 1;
+  let motionPosition, lastInput, lastMove = 0;
+  function followSwipe(goal, elapsed) {
+    const settled = motionPosition === lastInput;
+    const change = goal - lastInput;
+    const reversing = change * lastMove < 0;
+    if (change) lastMove = change;
+    lastInput = goal;
+    // Follow fine adjustments directly. Once a fling starts, keep easing
+    // through the browser's own deceleration until the remaining gap closes.
+    const dt = elapsed > 80 ? 16.67 : Math.max(0, Math.min(40, elapsed));
+    if (motionPosition === undefined || reversing ||
+        (settled && Math.abs(change) <= dt * .075)) {
+      motionPosition = goal;
+      return goal;
+    }
+    const gap = goal - motionPosition;
+    // Ease to the latest scroll position with no queue of obsolete seeks.
+    // A small finishing speed bounds the tail even after a full-page flick.
+    const advance = Math.max(dt * .012, Math.abs(gap) * (1 - Math.exp(-dt / 152)));
+    if (Math.abs(gap) <= advance + .001) {
+      motionPosition = goal;
+      return goal;
+    }
+    motionPosition += Math.sign(gap) * advance;
+    schedule();
+    return motionPosition;
+  }
   const windowSize = 8;
   // The phone's toolbar can change innerHeight during a single gesture.
   // Use one scroll range until the viewport width changes.
@@ -203,10 +229,12 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       if (player !== video || player.seeking || player.readyState < 2) return;
       const frame = soughtFrame;
       if (frame < 0 || !active || preference.matches) return;
-      const position = target * (config.frames - 1);
+      // Ignore a seek that finishes between a new scroll event and its paint.
+      if (target * (config.frames - 1) !== lastInput) { schedule(); return; }
+      const position = lastDestination;
       const delta = position - frame;
       const closer = Math.abs(delta) < Math.abs(position - playhead.position);
-      const canAdvance = frame > 0 && closer && (Math.round(position) === frame || Math.sign(delta) === direction);
+      const canAdvance = frame > 0 && closer && canPresentPose(frame);
       // A very fast swipe can outrun the window. Show useful progress without
       // evicting nearby poses for a frame that's already far behind.
       if (Math.abs(delta) > 12 || (stride > 2 && Math.abs(delta) > 1)) {
@@ -262,6 +290,12 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       canvas.dataset.position = String(position);
     }
   }
+  // The nearest whole frame can be just past the resting point. Wait for
+  // both neighbours there so the final blend never steps back across it.
+  function canPresentPose(frame) {
+    const goal = target * (config.frames - 1);
+    return (goal - frame) * (frame - playhead.position) >= 0;
+  }
   function scrubVideo(destination) {
     if (video.readyState < 2 && !decoded.size) return;
     const first = Math.floor(destination);
@@ -282,7 +316,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       needsPaint = false;
     } else if (before && after && (needsPaint || playhead.position !== destination)) {
       presentFrame(before, destination, first === second ? null : after);
-    } else if ((!before || !after) && decoded.has(nearest) &&
+    } else if ((!before || !after) && decoded.has(nearest) && canPresentPose(nearest) &&
                (needsPaint || Math.abs(destination-nearest) < Math.abs(destination-playhead.position))) {
       presentFrame(decoded.get(nearest), nearest);
     }
@@ -369,7 +403,9 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     raf = 0;
     if (!config || !active || document.hidden || preference.matches) return;
     const elapsed = now - (last || now-16.667); last = now;
-    const destination = target*(config.frames-1);
+    const goal = target*(config.frames-1);
+    const destination = layered ? followSwipe(goal, elapsed) : goal;
+    if (debug && layered) canvas.dataset.goal = goal.toFixed(3);
     if (video) return scrubVideo(destination);
     const travelDirection = Math.sign(destination-playhead.position) || direction;
     const currentSheet = Math.floor(destination/config.perSheet);
@@ -415,6 +451,8 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     // Stop here. Only fresh scroll/resize input or a completed decoder may repaint.
   }
   function release() {
+    motionPosition = lastInput = undefined;
+    lastMove = 0;
     epoch++;
     if (raf) cancelAnimationFrame(raf); raf = 0; last = 0;
     pending.forEach(task => {task.cancelled = true;}); pending.clear();
@@ -451,6 +489,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     clearTimeout(releaseTimer);
     if (active) {
       last = 0;
+      motionPosition = undefined;
       if (!config) configure(); else {update(); schedule();}
     } else {
       if (raf) cancelAnimationFrame(raf); raf = 0;
@@ -468,7 +507,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     lastWidth = innerWidth; measure(); update(); schedule();
   }, {passive:true});
   phone.addEventListener('change', () => {if (active) configure(true); else {release(); playhead = undefined;}});
-  document.addEventListener('visibilitychange', () => {if (!document.hidden) {last = 0; update();}});
+  document.addEventListener('visibilitychange', () => {if (!document.hidden) {last = 0; motionPosition = undefined; update();}});
   preference.addEventListener('change', () => {
     if (preference.matches) {release(); stage.classList.remove('world-painted');}
     else if (active) configure();
