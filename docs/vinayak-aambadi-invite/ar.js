@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=anchor3';
+import {createLetter} from './ar-scene.js?v=card4';
 
 import {createPoseFilter} from './ar-pose.js?v=anchor3';
 const video = document.querySelector('#camera');

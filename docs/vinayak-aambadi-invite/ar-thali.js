@@ -1,4 +1,4 @@
-import {makeLotuses} from './ar-lotus.js?v=petal2';
+import {makeLotuses} from './ar-lotus.js?v=card4';
 import * as T from 'three';
 const clamp=T.MathUtils.clamp;
 function fade(t,a,b){
@@ -117,9 +117,9 @@ export function makeThali(parent,art){
   const resting=new T.CatmullRomCurve3([[0,749],[43,710],[158,701],[327,699],[415,677],[458,560],[464,154]]
     .map(([x,y])=>new T.Vector3(x/1280,(631-y)/1280,.012))).getSpacedPoints(n);
 
-  return (t,tilt,view)=>{
+  return (t,view)=>{
     uniforms.t.value=t;
-    lotus(t,view);
+    lotus(t);
     const open=fade(t,10.95,12.25);
     pendant.visible=focus.visible=chain.visible=open>0;
     if(!open)return;
@@ -132,12 +132,12 @@ export function makeThali(parent,art){
     const turn=up*(.31*Math.sin(age*1.79)+.25*swing);
     const x=up*(.033*swing+.006*Math.sin(age*1.78));
     const y=-.092+.184*up;
-    const dx=clamp(view.x/view.z,-.9,.9),dy=clamp(view.y/view.z,-.9,.9);
-    pendant.position.set(x+dx*z,y+dy*z,z);
+    // Geometry is authored in card space. Only the foil reflection uses the viewing angle.
+    pendant.position.set(x,y,z);
     pendant.scale.setScalar(size);
-    pendant.rotation.set(-Math.atan(dy)*(.36+.62*up),Math.atan(dx)*up+turn,roll-.32*(1-lift),'YXZ');
+    pendant.rotation.set(-.08*up,turn,roll-.32*(1-lift),'YXZ');
     pendant.updateMatrix();
-    uniforms.turn.value=turn+dx;
+    uniforms.turn.value=turn+clamp(view.x/Math.max(.01,view.z),-.9,.9);
     uniforms.show.value=open;
     focus.material.uniforms.weight.value=fade(t,11.84,13.18)-fade(t,16.35,17.54);
     focus.material.uniforms.centre.value.set(x+.008,y-size*.49-.008);
@@ -151,8 +151,8 @@ export function makeThali(parent,art){
         const loop=Math.sin(u*Math.PI);
         const v=resting[i],depth=b*end.z+.012*u+.087*loop*up;
         const cx=.344*(u+.082*loop),cy=.354*u*u;
-        points[i].set(end.x*b+side*T.MathUtils.lerp(v.x,cx,up)+dx*(depth-b*end.z),
-          end.y*b+T.MathUtils.lerp(v.y+.092*b,cy+.125*loop*.23,up)+dy*(depth-b*end.z),
+        points[i].set(end.x*b+side*T.MathUtils.lerp(v.x,cx,up),
+          end.y*b+T.MathUtils.lerp(v.y+.092*b,cy+.125*loop*.23,up),
           depth);
       }
       for(let i=0;i<n;i++){
@@ -169,6 +169,7 @@ export function makeThali(parent,art){
     chain.instanceMatrix.needsUpdate=true;
   };
 }
+
 
 
 

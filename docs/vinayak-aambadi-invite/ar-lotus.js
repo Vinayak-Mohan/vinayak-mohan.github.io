@@ -84,7 +84,7 @@ export function makeLotuses(parent){
     for(const _ of roots)rings.forEach((n,r)=>{
       for(let i=0;i<n;i++)petals.setColorAt(index++,new T.Color(r,0,0));
     });
-    return (t,view)=>{
+    return (t)=>{
       const close=large?smooth(t,16.15,17.65):0;
       petals.visible=large?t>11.92&&close<1:t>4.25;
       if(!petals.visible)return;
@@ -93,9 +93,6 @@ export function makeLotuses(parent){
         const start=large?11.92:(y>0?4.25:6.14)+.13*(id%2);
         const radius=(large?.265:.062)*smooth(t,start,start+.96)*(1-close);
         const height=large?.033:.009;
-        const drift=large?height*.76:0;
-        const ox=x+drift*T.MathUtils.clamp(view.x/view.z,-1,1);
-        const oy=y+drift*T.MathUtils.clamp(view.y/view.z,-1,1);
         rings.forEach((n,r)=>{
           for(let i=0;i<n;i++){
             const a=tau*i/n+.29*r+id*.46;
@@ -104,7 +101,7 @@ export function makeLotuses(parent){
             const angle=a+(large?.11:.03)*Math.sin(t*.74+r*.75)+.24*(1-bloom);
             const pitch=1.14*(1-bloom)+bloom*(.018+.145*r)+.015*Math.sin(a+t*1.2)+close*.65;
             const seat=radius*(large?.115:.065);
-            obj.position.set(ox-Math.sin(angle)*seat,oy+Math.cos(angle)*seat,height+radius*r*.049);
+            obj.position.set(x-Math.sin(angle)*seat,y+Math.cos(angle)*seat,height+radius*r*.049);
             obj.rotation.set(pitch,0,angle,'ZXY');
             const length=radius*(1-r*.207);
             obj.scale.set(length*(large?.78:1.15),length,length*(large?.72:1));
@@ -134,10 +131,10 @@ export function makeLotuses(parent){
   parent.add(gems);
   for(let i=0;i<48;i++)gems.setColorAt(i,new T.Color(i%3===0?0xfff4de:0xe79b26));
   const small=flower(corners,false),main=flower(center,true);
-  return (t,view)=>{
+  return (t)=>{
     time.value=t;
-    small(t,view);
-    main(t,view);
+    small(t);
+    main(t);
     const spread=smooth(t,13.12,14.52)*(1-smooth(t,16.03,16.98));
     gems.visible=spread>0;
     if(gems.visible){
@@ -157,4 +154,5 @@ export function makeLotuses(parent){
     pearls.instanceMatrix.needsUpdate=true;
   };
 }
+
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {makeThali} from './ar-thali.js?v=petal2';
+import {makeThali} from './ar-thali.js?v=card4';
 
 const tau = 2 * Math.PI;
 const rise = (t,start,duration) => THREE.MathUtils.smoothstep(t,start,start+duration);
@@ -301,7 +301,7 @@ export async function createLetter(parent) {
     flowers(t);
     scrolls(t);
     stars(t);
-    pendant(t,angle,view);
+    pendant(t,view);
   }};
 }
 
