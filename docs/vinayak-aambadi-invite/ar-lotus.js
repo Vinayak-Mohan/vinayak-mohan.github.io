@@ -92,7 +92,7 @@ export function makeLotuses(parent){
       roots.forEach(([x,y],id)=>{
         const start=large?11.92:(y>0?4.25:6.14)+.13*(id%2);
         const radius=(large?.265:.062)*smooth(t,start,start+.96)*(1-close);
-        const height=large?.033:.009;
+        const height=large?.033:.001;
         rings.forEach((n,r)=>{
           for(let i=0;i<n;i++){
             const a=tau*i/n+.29*r+id*.46;
@@ -104,7 +104,7 @@ export function makeLotuses(parent){
             obj.position.set(x-Math.sin(angle)*seat,y+Math.cos(angle)*seat,height+radius*r*.049);
             obj.rotation.set(pitch,0,angle,'ZXY');
             const length=radius*(1-r*.207);
-            obj.scale.set(length*(large?.78:1.15),length,length*(large?.72:1));
+            obj.scale.set(length*(large?.78:1.15),length,length*(large?.72:.42));
             obj.updateMatrix();
             petals.setMatrixAt(k++,obj.matrix);
           }
@@ -114,7 +114,7 @@ export function makeLotuses(parent){
           for(let i=0;i<13;i++){
             const a=i*tau/12;
             const d=i===12?0:radius*.23;
-            obj.position.set(x+d*Math.cos(a),y+d*Math.sin(a),height+radius*(i===12?.36:.29));
+            obj.position.set(x+d*Math.cos(a),y+d*Math.sin(a),height+radius*(i===12?.21:.16));
             obj.scale.setScalar(radius*opening*(i===12?.182:.052));
             obj.updateMatrix();
             pearls.setMatrixAt(id*13+i,obj.matrix);
@@ -154,5 +154,6 @@ export function makeLotuses(parent){
     pearls.instanceMatrix.needsUpdate=true;
   };
 }
+
 
 

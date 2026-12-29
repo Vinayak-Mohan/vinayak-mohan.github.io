@@ -1,0 +1,232 @@
+import {Matrix4, Vector3} from 'three';
+
+// Match small, distinctive sections of the printed vine in the current camera
+// frame. A plane-to-image transform can fit all four sides even when the
+// assumed camera field of view differs from the phone's actual lens.
+function templates(image) {
+  const c=document.createElement('canvas');
+  c.width=1280;
+  c.height=1262;
+  const ctx=c.getContext('2d');
+  ctx.drawImage(image,0,0);
+  const data=ctx.getImageData(0,0,c.width,c.height).data;
+  const patches=[];
+  for(const sign of [-1,1]){
+    for(const along of [-550,-385,-202,0,202,385,550]){
+      for(const vertical of [false,true]){
+        if(vertical && Math.abs(along)>500)continue;
+        const x=vertical?sign*546:along;
+        const y=vertical?along:sign*553;
+        const values=[];
+        let total=0;
+        for(let j=-6;j<=6;j++)for(let i=-6;i<=6;i++){
+          const value=data[((631-y-5*j)*1280+640+x+5*i)*4+3];
+          total+=value;
+          values.push(value);
+        }
+        const mean=total/values.length;
+        const norm=Math.sqrt(values.reduce((sum,v)=>sum+(v-mean)**2,0));
+        if(norm>0)patches.push({x:x/1280,y:y/1280,ink:values.map(v=>(v-mean)/norm)});
+      }
+    }
+  }
+  return patches;
+}
+
+function match(patch,h,gray,w,height,radius){
+  const {x,y,ink}=patch;
+  const z=h[6]*x+h[7]*y+1;
+  const cx=(h[0]*x+h[1]*y+h[2])/z,cy=(h[3]*x+h[4]*y+h[5])/z;
+  const k=5/(1280*z);
+  const ax=(h[0]-h[6]*cx)*k,ay=(h[3]-h[6]*cy)*k;
+  const bx=(h[1]-h[7]*cx)*k,by=(h[4]-h[7]*cy)*k;
+  const margin=radius+6*Math.max(Math.abs(ax)+Math.abs(bx),Math.abs(ay)+Math.abs(by))+3;
+  if(cx<margin||cy<margin||cx>w-margin||cy>height-margin)return null;
+  const offsets=patch.offsets??=new Int32Array(169);
+  let n=0;
+  for(let j=-6;j<=6;j++)for(let i=-6;i<=6;i++){
+    offsets[n++]=Math.round(cx+i*ax+j*bx)+w*Math.round(cy+i*ay+j*by);
+  }
+  function score(dx,dy){
+    const base=dx+dy*w;
+    let sum=0,power=0,cross=0;
+    for(let i=0;i<169;i++){
+      const g=gray[offsets[i]+base];
+      sum+=g;
+      power+=g*g;
+      cross+=g*ink[i];
+    }
+    return cross/Math.sqrt(Math.max(1000,power-sum*sum/169));
+  }
+  let best=-1,u=0,v=0;
+  function search(a,b,span,stride){
+    for(let j=b-span;j<=b+span;j+=stride)for(let i=a-span;i<=a+span;i+=stride){
+      const corr=score(i,j);
+      if(corr>best){best=corr;u=i;v=j}
+    }
+  }
+  search(0,0,radius,2);
+  search(u,v,1,1);
+  if(best<.47)return null;
+  const refine=(a,b)=>Math.max(-.5,Math.min(.5,.5*(a-b)/Math.min(-.0001,a+b-2*best)));
+  return {x,y,u:cx+u+refine(score(u-1,v),score(u+1,v)),
+    v:cy+v+refine(score(u,v-1),score(u,v+1)),weight:best**4};
+}
+
+// Weighted least squares with repeated rejection of inconsistent matches.
+function fit(matches,h,limit=3){
+  const rows=Array.from({length:8},()=>new Float64Array(9));
+  for(const {x,y,u,v,weight} of matches){
+    const z=h[6]*x+h[7]*y+1;
+    const error=Math.hypot((h[0]*x+h[1]*y+h[2])/z-u,(h[3]*x+h[4]*y+h[5])/z-v);
+    const gain=weight/(1+(error/limit)**2);
+    for(const row of [[x,y,1,0,0,0,-x*u,-y*u,u],[0,0,0,x,y,1,-x*v,-y*v,v]]){
+      for(let i=0;i<8;i++)for(let j=0;j<9;j++)rows[i][j]+=row[i]*row[j]*gain;
+    }
+  }
+  for(let i=0;i<8;i++){
+    const pivot=rows[i][i];
+    if(Math.abs(pivot)<1e-9)return null;
+    for(let j=i;j<9;j++)rows[i][j]/=pivot;
+    for(let k=0;k<8;k++){
+      if(i===k)continue;
+      const factor=rows[k][i];
+      for(let j=i;j<9;j++)rows[k][j]-=rows[i][j]*factor;
+    }
+  }
+  return rows.map(row=>row[8]);
+}
+
+export function createPaperLock(tracker,image){
+  const patches=templates(image);
+  const w=tracker.inputWidth,height=tracker.inputHeight;
+  const focal=tracker.getProjectionMatrix()[5]*height/2;
+  const gray=new Uint8Array(w*height);
+  const frame=document.createElement('canvas');
+  frame.width=w;
+  frame.height=height;
+  const ctx=frame.getContext('2d',{willReadFrequently:true});
+  const matrix=new Matrix4();
+  let previous=null;
+  let attempt=0;
+  return (world,centre,reset)=>{
+    if(reset)previous=null;
+    if(tracker.trackingStates[0]?.isTracking===false)return null;
+    matrix.fromArray(world).multiply(centre);
+    const e=matrix.elements;
+    const range=-e[14];
+    const h=[];
+    for(const i of [0,4,12]) {
+      h.push((focal*e[i]-w*.5*e[i+2])/range);
+    }
+    for(const i of [0,4,12])h.push((-focal*e[i+1]-height*.5*e[i+2])/range);
+    h.push(-e[2]/range,-e[6]/range);
+    ctx.drawImage(tracker.inputLoader.context.canvas,0,0);
+    const data=ctx.getImageData(0,0,w,height).data;
+    for(let i=0;i<gray.length;i++)gray[i]=255-data[4*i+1];
+    const width=Math.hypot(h[0]-h[2]*h[6],h[3]-h[5]*h[6]);
+    function locate(seed,radius){
+      const matches=patches.map(p=>match(p,seed,gray,w,height,radius)).filter(Boolean);
+      if(matches.length<9)return null;
+      let estimate=seed;
+      if(!previous || radius>8){
+        const groups=[];
+        for(const sx of [-1,1])for(const sy of [-1,1]){
+          const group=matches.filter(p=>sx*p.x>.1 && sy*p.y>.1).sort((a,b)=>b.weight-a.weight);
+          if(!group.length)return null;
+          groups.push(group);
+        }
+        let bestScore=0;
+        for(let trial=0;trial<48;trial++){
+          const sample=groups.map((group,i)=>group[Math.floor(trial/(3**i))%Math.min(group.length,3)]);
+          const candidate=fit(sample,seed,50);
+          if(!candidate)continue;
+          let score=0;
+          for(const {x,y,u,v,weight} of matches){
+            const z=candidate[6]*x+candidate[7]*y+1;
+            const dx=(candidate[0]*x+candidate[1]*y+candidate[2])/z-u;
+            const dy=(candidate[3]*x+candidate[4]*y+candidate[5])/z-v;
+            score+=weight/(1+(dx*dx+dy*dy)/9);
+          }
+          if(score>bestScore){estimate=candidate;bestScore=score}
+        }
+      }
+      for(const limit of [4,2,1]){
+        estimate=fit(matches,estimate,limit);
+        if(!estimate)return null;
+      }
+      const inliers=matches.filter(({x,y,u,v})=>{
+        const d=estimate[6]*x+estimate[7]*y+1;
+        return Math.hypot((estimate[0]*x+estimate[1]*y+estimate[2])/d-u,
+          (estimate[3]*x+estimate[4]*y+estimate[5])/d-v)<3;
+      });
+      for(const sx of [-1,1])for(const sy of [-1,1]){
+        if(!inliers.some(p=>sx*p.x>.12 && sy*p.y>.12))return null;
+      }
+      if(inliers.length<9)return null;
+      for(const x of [-.5,.5])for(const y of [-.493,.493]){
+        const z=estimate[6]*x+estimate[7]*y+1;
+        const d=h[6]*x+h[7]*y+1;
+        if(z<.36 || Math.hypot((estimate[0]*x+estimate[1]*y+estimate[2])/z-(h[0]*x+h[1]*y+h[2])/d,
+          (estimate[3]*x+estimate[4]*y+estimate[5])/z-(h[3]*x+h[4]*y+h[5])/d)>width*.17)return null;
+      }
+      return estimate;
+    }
+    let locked=previous && locate(previous,8);
+    if(!locked){
+      const span=Math.min(40,2*Math.ceil(width*.032));
+      locked=locate(h,span);
+      if(!locked){
+        // A lens with a wider field of view can bias the initial depth.
+        // Start again from the projected centre with less foreshortening.
+        const seed=h.slice();
+        for(let i=0;i<2;i++){
+          seed[i]-=.48*h[2]*h[6+i];
+          seed[3+i]-=.48*h[5]*h[6+i];
+          seed[6+i]*=.52;
+        }
+        // Revisit a near-square initial footprint if the first estimate
+        // compresses the card vertically. The four-side check still applies.
+        const attemptIndex=attempt++%4;
+        if(attemptIndex!==3){
+          const xx=h[0]-h[2]*h[6],xy=h[3]-h[5]*h[6];
+          const ratio=attemptIndex===0 ? .91 : .98;
+          seed[6]=h[6];
+          seed[7]=h[7];
+          seed[0]=xx+h[2]*seed[6];
+          seed[3]=xy+h[5]*seed[6];
+          seed[1]=xy*ratio+h[2]*seed[7];
+          seed[4]=-xx*ratio+h[5]*seed[7];
+        }
+        const offset=[0,.025,-.025,0][attemptIndex]*width;
+        seed[3]+=offset*seed[6];
+        seed[4]+=offset*seed[7];
+        seed[5]+=offset;
+        locked=locate(seed,span);
+      }
+    }
+    if(!locked){
+      previous=null;
+      return null;
+    }
+    previous=locked;
+    const [a,b,c,d,f,g,m,n]=locked;
+    // Preserve the support plane's projective mapping. Keep the normal for
+    // elevated objects so they still show depth when seen from the side.
+    for(const [i,x,y,z] of [[0,a,d,m],[4,b,f,n],[12,c,g,1]]){
+      e[i]=(x-w*.5*z)*range/focal;
+      e[i+1]=(height*.5*z-y)*range/focal;
+      e[i+2]=-z*range;
+    }
+    return matrix;
+  };
+}
+
+
+
+
+
+
+
+
+

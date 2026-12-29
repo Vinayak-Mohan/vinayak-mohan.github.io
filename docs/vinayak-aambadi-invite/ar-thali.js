@@ -1,4 +1,4 @@
-import {makeLotuses} from './ar-lotus.js?v=card4';
+import {makeLotuses} from './ar-lotus.js?v=plane5';
 import * as T from 'three';
 const clamp=T.MathUtils.clamp;
 function fade(t,a,b){

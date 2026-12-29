@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {makeThali} from './ar-thali.js?v=card4';
+import {makeThali} from './ar-thali.js?v=plane5';
 
 const tau = 2 * Math.PI;
 const rise = (t,start,duration) => THREE.MathUtils.smoothstep(t,start,start+duration);
@@ -294,7 +294,7 @@ export async function createLetter(parent) {
   const rim=new THREE.DirectionalLight(0xffe1b9,1.8);
   rim.position.set(2,-1,1);
   parent.add(new THREE.AmbientLight(0xfff4e7,1.25),key,rim,key.target,rim.target);
-  return {update(t,angle,preview,view){
+  return {inkImage:ink.image,update(t,angle,preview,view){
     foil.time.value=t;
     foil.preview.value=preview;
     foil.angle.value=angle;
@@ -304,6 +304,7 @@ export async function createLetter(parent) {
     pendant(t,view);
   }};
 }
+
 
 
 

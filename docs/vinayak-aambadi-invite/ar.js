@@ -1,5 +1,6 @@
+import {createPaperLock} from './ar-paper.js?v=plane5';
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=card4';
+import {createLetter} from './ar-scene.js?v=plane5';
 
 import {createPoseFilter} from './ar-pose.js?v=anchor3';
 const video = document.querySelector('#camera');
@@ -14,6 +15,7 @@ const camera = new THREE.PerspectiveCamera();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const preview = new URLSearchParams(location.search).has('preview');
 let renderer, letter, tracker, stream, generation = 0;
+let paperLocked=false;
 let startTime = 0, lostTime = 0;
 let targetData, staticFrame=false;
 
@@ -42,7 +44,7 @@ function resize() {
 const inverse=new THREE.Matrix4(), view=new THREE.Vector3();
 function draw(now) {
   if (anchor.visible) {
-    if(tracker) pose.render(now);
+    if(tracker && !paperLocked) pose.render(now);
     const seconds = reduced.matches ? 23 : (now - startTime) / 1000;
     inverse.copy(anchor.matrix).invert();
     view.copy(camera.position).applyMatrix4(inverse).normalize();
@@ -54,6 +56,7 @@ function draw(now) {
 
 function stop() {
   generation++;
+  paperLocked=false;
   staticFrame=false;
   renderer?.setAnimationLoop(null);
   tracker?.dispose();
@@ -115,12 +118,26 @@ async function scan() {
     const centre = new THREE.Matrix4();
     video.width = video.videoWidth;
     video.height = video.videoHeight;
+    let refine;
     tracker = new Controller({
       inputWidth:video.width, inputHeight:video.height, warmupTolerance:2, missTolerance:6,
       onUpdate({type,worldMatrix}) {
         if (token !== generation || type !== 'updateMatrix') return;
         const found = Boolean(worldMatrix);
-        if (found && !pose.accept(worldMatrix,centre,!anchor.visible)) return;
+        let refined;
+        if(found && refine){
+          try{
+            refined=refine(worldMatrix,centre,!anchor.visible);
+          }catch(error){
+            console.warn("Border refinement unavailable",error);
+            refine=null;
+          }
+        }
+        if(refined){
+          anchor.matrix.copy(refined);
+          anchor.matrixWorldNeedsUpdate=true;
+        }else if(found && !pose.accept(worldMatrix,centre,!anchor.visible||paperLocked))return;
+        paperLocked=Boolean(refined);
         if (found === anchor.visible) return;
         const now = performance.now();
         if (!found) lostTime = now;
@@ -131,6 +148,9 @@ async function scan() {
       }
     });
     const {dimensions:[[width,height]]} = tracker.addImageTargetsFromBuffer(targetData);
+    if(tracker.inputLoader?.context?.canvas && letter.inkImage){
+      refine=createPaperLock(tracker,letter.inkImage);
+    }
     centre.makeScale(width,width,width).setPosition(width/2,height/2,0);
     canvas.hidden = false;
     resize();
@@ -168,6 +188,8 @@ async function init() {
   }
 }
 init();
+
+
 
 
 
