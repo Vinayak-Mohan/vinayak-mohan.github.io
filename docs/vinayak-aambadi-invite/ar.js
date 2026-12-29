@@ -5,6 +5,11 @@ import {createLetter} from './ar-scene.js?v=plane5';
 import {createPoseFilter} from './ar-pose.js?v=anchor3';
 const video = document.querySelector('#camera');
 const canvas = document.querySelector('#stage');
+const matchedFrame=document.createElement('canvas');
+matchedFrame.hidden=true;
+matchedFrame.style.objectFit='cover';
+video.after(matchedFrame);
+const backdrop=matchedFrame.getContext('2d',{alpha:false});
 const status = document.querySelector('#status');
 const guide = document.querySelector('#guide');
 const scene = new THREE.Scene();
@@ -52,6 +57,7 @@ function draw(now) {
   }
   staticFrame=reduced.matches;
   renderer.render(scene, camera);
+  matchedFrame.hidden=!(tracker && paperLocked && anchor.visible);
 }
 
 function stop() {
@@ -63,6 +69,7 @@ function stop() {
   tracker = null;
   stream?.getTracks().forEach(track => track.stop());
   stream = null;
+  matchedFrame.hidden=true;
   video.srcObject = null;
   video.hidden = true;
   guide.hidden = true;
@@ -118,6 +125,8 @@ async function scan() {
     const centre = new THREE.Matrix4();
     video.width = video.videoWidth;
     video.height = video.videoHeight;
+    matchedFrame.width=video.width;
+    matchedFrame.height=video.height;
     let refine;
     tracker = new Controller({
       inputWidth:video.width, inputHeight:video.height, warmupTolerance:2, missTolerance:6,
@@ -134,6 +143,9 @@ async function scan() {
           }
         }
         if(refined){
+          // The live video advances while the tracker solves the card. Present
+          // the exact analysed frame together with its corresponding overlay.
+          backdrop.drawImage(tracker.inputLoader.context.canvas,0,0);
           anchor.matrix.copy(refined);
           anchor.matrixWorldNeedsUpdate=true;
         }else if(found && !pose.accept(worldMatrix,centre,!anchor.visible||paperLocked))return;
@@ -188,6 +200,7 @@ async function init() {
   }
 }
 init();
+
 
 
 
