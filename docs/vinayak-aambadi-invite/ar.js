@@ -1,8 +1,8 @@
-import {createPaperLock} from './ar-paper.js?v=plane5';
+import {createPaperLock} from './ar-paper.js?v=print8';
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=plane5';
+import {createLetter} from './ar-scene.js?v=print8';
 
-import {createPoseFilter} from './ar-pose.js?v=anchor3';
+
 const video = document.querySelector('#camera');
 const canvas = document.querySelector('#stage');
 const matchedFrame=document.createElement('canvas');
@@ -15,12 +15,22 @@ const guide = document.querySelector('#guide');
 const scene = new THREE.Scene();
 const anchor = new THREE.Group();
 scene.add(anchor);
-const pose=createPoseFilter(anchor);
+
 const camera = new THREE.PerspectiveCamera();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const preview = new URLSearchParams(location.search).has('preview');
 let renderer, letter, tracker, stream, generation = 0;
 let paperLocked=false;
+let lastMatch=0;
+const holdMs=150;
+
+function loseCard(now){
+  if(!anchor.visible)return;
+  lostTime=now;
+  anchor.visible=false;
+  paperLocked=false;
+  guide.hidden=status.hidden=false;
+}
 let startTime = 0, lostTime = 0;
 let targetData, staticFrame=false;
 
@@ -48,8 +58,9 @@ function resize() {
 
 const inverse=new THREE.Matrix4(), view=new THREE.Vector3();
 function draw(now) {
+  if(tracker && anchor.visible && now-lastMatch>holdMs)loseCard(now);
   if (anchor.visible) {
-    if(tracker && !paperLocked) pose.render(now);
+
     const seconds = reduced.matches ? 23 : (now - startTime) / 1000;
     inverse.copy(anchor.matrix).invert();
     view.copy(camera.position).applyMatrix4(inverse).normalize();
@@ -57,11 +68,12 @@ function draw(now) {
   }
   staticFrame=reduced.matches;
   renderer.render(scene, camera);
-  matchedFrame.hidden=!(tracker && paperLocked && anchor.visible);
+  matchedFrame.hidden=!(tracker && lastMatch && anchor.visible);
 }
 
 function stop() {
   generation++;
+  lastMatch=0;
   paperLocked=false;
   staticFrame=false;
   renderer?.setAnimationLoop(null);
@@ -127,48 +139,55 @@ async function scan() {
     video.height = video.videoHeight;
     matchedFrame.width=video.width;
     matchedFrame.height=video.height;
-    let refine;
+    let candidate=null,observedAt=0;
     tracker = new Controller({
-      inputWidth:video.width, inputHeight:video.height, warmupTolerance:2, missTolerance:6,
+      inputWidth:video.width, inputHeight:video.height, warmupTolerance:1, missTolerance:0,
       onUpdate({type,worldMatrix}) {
-        if (token !== generation || type !== 'updateMatrix') return;
-        const found = Boolean(worldMatrix);
-        let refined;
-        if(found && refine){
-          try{
-            refined=refine(worldMatrix,centre,!anchor.visible);
-          }catch(error){
-            console.warn("Border refinement unavailable",error);
-            refine=null;
-          }
-        }
-        if(refined){
-          // The live video advances while the tracker solves the card. Present
-          // the exact analysed frame together with its corresponding overlay.
-          backdrop.drawImage(tracker.inputLoader.context.canvas,0,0);
-          anchor.matrix.copy(refined);
-          anchor.matrixWorldNeedsUpdate=true;
-        }else if(found && !pose.accept(worldMatrix,centre,!anchor.visible||paperLocked))return;
-        paperLocked=Boolean(refined);
-        if (found === anchor.visible) return;
-        const now = performance.now();
-        if (!found) lostTime = now;
-        else if (!startTime || now - lostTime > 3000) startTime = now;
-        else startTime += now - lostTime;
-        anchor.visible = found;
-        guide.hidden = status.hidden = found;
+        if(token!==generation || type!=='updateMatrix')return;
+        candidate=worldMatrix;
+        observedAt=performance.now();
       }
     });
     const {dimensions:[[width,height]]} = tracker.addImageTargetsFromBuffer(targetData);
-    if(tracker.inputLoader?.context?.canvas && letter.inkImage){
-      refine=createPaperLock(tracker,letter.inkImage);
-    }
+    const refine=createPaperLock(tracker,letter.inkImage);
     centre.makeScale(width,width,width).setPosition(width/2,height/2,0);
+
+    // Detection runs asynchronously. Use it only to seed the search. Every
+    // visible pose must be confirmed against the same pixels we present.
+    const capture=document.createElement('canvas');
+    capture.width=video.width;
+    capture.height=video.height;
+    const pixels=capture.getContext('2d',{willReadFrequently:true,alpha:false});
+    function follow(){
+      if(token!==generation)return;
+      const now=performance.now();
+      if(paperLocked || (candidate && now-observedAt<300)){
+        pixels.drawImage(video,0,0);
+        const refined=refine(now-observedAt<300 ? candidate : null,centre,!paperLocked,capture);
+        if(refined){
+          backdrop.drawImage(capture,0,0);
+          anchor.matrix.copy(refined);
+          anchor.matrixWorldNeedsUpdate=true;
+          paperLocked=true;
+          lastMatch=now;
+          if(!anchor.visible){
+            if(!startTime || now-lostTime>3000)startTime=now;
+            else startTime+=now-lostTime;
+            anchor.visible=true;
+            guide.hidden=status.hidden=true;
+          }
+        }
+      }
+      if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(follow);
+      else requestAnimationFrame(follow);
+    }
+
     canvas.hidden = false;
     resize();
     await tracker.dummyRun(video);
     if (token !== generation) return;
     renderer.setAnimationLoop(draw);
+    follow();
     await tracker.processVideo(video);
   } catch (error) {
     if (generation !== token) return;
@@ -200,9 +219,3 @@ async function init() {
   }
 }
 init();
-
-
-
-
-
-

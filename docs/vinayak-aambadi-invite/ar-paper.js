@@ -35,6 +35,7 @@ function templates(image) {
 
 function match(patch,h,gray,w,height,radius){
   const {x,y,ink}=patch;
+  patch.bias??=ink.reduce((sum,v,i)=>i%5===0?sum+v:sum,0);
   const z=h[6]*x+h[7]*y+1;
   const cx=(h[0]*x+h[1]*y+h[2])/z,cy=(h[3]*x+h[4]*y+h[5])/z;
   const k=5/(1280*z);
@@ -65,7 +66,27 @@ function match(patch,h,gray,w,height,radius){
       if(corr>best){best=corr;u=i;v=j}
     }
   }
-  search(0,0,radius,2);
+  if(radius>40){
+    // For abrupt rotation, search a wider area with a sparse subset of
+    // samples. Recheck the strongest candidates at full resolution.
+    const peaks=[];
+    for(let j=-radius;j<=radius;j+=3)for(let i=-radius;i<=radius;i+=3){
+      const base=i+j*w;
+      let sum=0,energy=0,dot=0;
+      for(let k=0;k<169;k+=5){
+        const g=gray[offsets[k]+base];
+        sum+=g;
+        energy+=g*g;
+        dot+=g*ink[k];
+      }
+      const value=(dot-sum*patch.bias/34)/Math.sqrt(Math.max(1000,energy-sum*sum/34));
+      if(peaks.length===6 && value<=peaks[5].value)continue;
+      peaks.push({i,j,value});
+      peaks.sort((a,b)=>b.value-a.value);
+      if(peaks.length>6)peaks.pop();
+    }
+    for(const peak of peaks)search(peak.i,peak.j,2,1);
+  }else search(0,0,radius,2);
   search(u,v,1,1);
   if(best<.47)return null;
   const refine=(a,b)=>Math.max(-.5,Math.min(.5,.5*(a-b)/Math.min(-.0001,a+b-2*best)));
@@ -102,17 +123,13 @@ export function createPaperLock(tracker,image){
   const w=tracker.inputWidth,height=tracker.inputHeight;
   const focal=tracker.getProjectionMatrix()[5]*height/2;
   const gray=new Uint8Array(w*height);
-  const frame=document.createElement('canvas');
-  frame.width=w;
-  frame.height=height;
-  const ctx=frame.getContext('2d',{willReadFrequently:true});
   const matrix=new Matrix4();
   let previous=null;
   let attempt=0;
-  return (world,centre,reset)=>{
+  return (world,centre,reset,frame)=>{
     if(reset)previous=null;
-    if(tracker.trackingStates[0]?.isTracking===false)return null;
-    matrix.fromArray(world).multiply(centre);
+    if(!world && !previous)return null;
+    if(world)matrix.fromArray(world).multiply(centre);
     const e=matrix.elements;
     const range=-e[14];
     const h=[];
@@ -121,7 +138,7 @@ export function createPaperLock(tracker,image){
     }
     for(const i of [0,4,12])h.push((-focal*e[i+1]-height*.5*e[i+2])/range);
     h.push(-e[2]/range,-e[6]/range);
-    ctx.drawImage(tracker.inputLoader.context.canvas,0,0);
+    const ctx=frame.getContext("2d");
     const data=ctx.getImageData(0,0,w,height).data;
     for(let i=0;i<gray.length;i++)gray[i]=255-data[4*i+1];
     const width=Math.hypot(h[0]-h[2]*h[6],h[3]-h[5]*h[6]);
@@ -155,6 +172,7 @@ export function createPaperLock(tracker,image){
         estimate=fit(matches,estimate,limit);
         if(!estimate)return null;
       }
+      if(!estimate.every(Number.isFinite))return null;
       const inliers=matches.filter(({x,y,u,v})=>{
         const d=estimate[6]*x+estimate[7]*y+1;
         return Math.hypot((estimate[0]*x+estimate[1]*y+estimate[2])/d-u,
@@ -164,16 +182,21 @@ export function createPaperLock(tracker,image){
         if(!inliers.some(p=>sx*p.x>.12 && sy*p.y>.12))return null;
       }
       if(inliers.length<9)return null;
+      // Compare to the current search seed. The detector may be several
+      // frames behind while the print itself is still clearly visible.
+      const reference=seed===previous ? previous : h;
       for(const x of [-.5,.5])for(const y of [-.493,.493]){
         const z=estimate[6]*x+estimate[7]*y+1;
-        const d=h[6]*x+h[7]*y+1;
-        if(z<.36 || Math.hypot((estimate[0]*x+estimate[1]*y+estimate[2])/z-(h[0]*x+h[1]*y+h[2])/d,
-          (estimate[3]*x+estimate[4]*y+estimate[5])/z-(h[3]*x+h[4]*y+h[5])/d)>width*.17)return null;
+        const d=reference[6]*x+reference[7]*y+1;
+        if(z<.36 || Math.hypot((estimate[0]*x+estimate[1]*y+estimate[2])/z-(reference[0]*x+reference[1]*y+reference[2])/d,
+          (estimate[3]*x+estimate[4]*y+estimate[5])/z-(reference[3]*x+reference[4]*y+reference[5])/d)>width*.17)return null;
       }
       return estimate;
     }
     let locked=previous && locate(previous,8);
-    if(!locked){
+    if(!locked && previous)locked=locate(previous,Math.min(32,2*Math.ceil(width*.022)));
+    if(!locked && previous)locked=locate(previous,Math.min(81,3*Math.ceil(width*.044)));
+    if(!locked && world){
       const span=Math.min(40,2*Math.ceil(width*.032));
       locked=locate(h,span);
       if(!locked){
@@ -206,7 +229,6 @@ export function createPaperLock(tracker,image){
       }
     }
     if(!locked){
-      previous=null;
       return null;
     }
     previous=locked;
@@ -221,12 +243,3 @@ export function createPaperLock(tracker,image){
     return matrix;
   };
 }
-
-
-
-
-
-
-
-
-
