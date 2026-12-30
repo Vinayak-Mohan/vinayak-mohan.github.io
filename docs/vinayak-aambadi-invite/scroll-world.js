@@ -10,7 +10,12 @@ const debug = new URLSearchParams(location.search).has('film-debug');
 
 // Keep the middle of the gesture focused on placing the garland.
 function garlandProgress(progress) {
-  return .68 * progress + .065 * (1 - (1 - progress) ** 9) + .255 * progress ** 11 * (12 - 11 * progress);
+  // Spread the final movement across the second half of the swipe.
+  // Ramp up gradually, then hold a steady rate through the last quarter.
+  const tail = Math.max(0, progress - .45);
+  const ramp = Math.min(.3, tail);
+  const finish = (ramp * ramp / .6 + tail - ramp) / .4;
+  return .68 * progress + .065 * (1 - (1 - progress) ** 9) + .255 * finish;
 }
 
 function manifestAt(url) {
@@ -241,7 +246,9 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
         }
         tile.getContext('2d', {alpha:false}).drawImage(player, 0, 0);
         decoded.set(frame, tile);
-        if (canAdvance) presentFrame(tile, frame);
+        if (position > 0 && position !== playhead.position && !blendMovingPose(position) && canAdvance) {
+          presentFrame(tile, frame);
+        }
       }
       schedule();
     };
@@ -263,10 +270,10 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     lastDestination = 0;
     stride = 1;
   }
-  function presentFrame(image, position, next) {
+  function presentFrame(image, position, next, blend = position - Math.floor(position)) {
     ctx.drawImage(image, 0, 0);
     if (next) {
-      ctx.globalAlpha = position - Math.floor(position);
+      ctx.globalAlpha = blend;
       ctx.drawImage(next, 0, 0);
       ctx.globalAlpha = 1;
     }
@@ -286,6 +293,19 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     const goal = target * (config.frames - 1);
     return (goal - frame) * delta >= 0 &&
            (Math.round(destination) - frame) * delta >= 0;
+  }
+  // At medium speed a refresh can span two source frames. Sample the
+  // fractional pose from the closest cached pair, limited to 1/16 second.
+  function blendMovingPose(position) {
+    if (motionPosition === target * (config.frames - 1)) return false;
+    let low = -Infinity, high = Infinity;
+    for (const index of decoded.keys()) {
+      if (index <= position && index > low) low = index;
+      if (index >= position && index < high) high = index;
+    }
+    if (high - low > 3 || high === low) return false;
+    presentFrame(decoded.get(low), position, decoded.get(high), (position - low) / (high - low));
+    return true;
   }
   function scrubVideo(destination) {
     const first = Math.floor(destination);
@@ -314,7 +334,9 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     // First get the precise scroll position. During a fling look ahead by
     // the actual frame step, with space behind the finger for a reversal.
     const ahead = direction * stride;
-    const candidates = [nearest, first, second, nearest+ahead, nearest+direction,
+    const moving = step >= 1 && step <= 3 && destination !== target * (config.frames - 1);
+    const leading = direction > 0 ? second : first;
+    const candidates = [moving ? leading : nearest, nearest, first, second, nearest+ahead, nearest+direction,
       nearest-direction, nearest+2*direction, nearest-2*direction, nearest+3*direction];
     const next = candidates.find(i => i >= 0 && i < config.frames && !decoded.has(i));
     if (next === undefined) return;
