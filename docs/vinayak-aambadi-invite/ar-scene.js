@@ -1,4 +1,4 @@
-import {inscription} from './ar-inscription.js?v=rise6';
+import {inscription} from './ar-inscription.js?v=script7';
 import {createBorder} from './ar-botany.js?v=relief5';
 import {makeGarden} from './ar-garden.js?v=relief5';
 import * as THREE from 'three';
@@ -160,7 +160,7 @@ function gilding(parent,ink) {
         }
         // Fade the ink beneath the moving inscription using the blank
         // side margins of the same camera frame to follow local lighting.
-        float clearInk=smoothstep(6.92,7.68,time)*(1.-smoothstep(20.9,21.77,time));
+        float clearInk=smoothstep(6.92,7.68,time)*(1.-smoothstep(20.35,21.48,time));
         if(clearInk>0. && !frame){
           float field=1.-smoothstep(.284,.366,abs(p.x));
           field*=smoothstep(-.143,-.079,p.y)*(1.-smoothstep(.35,.372,p.y));
@@ -192,7 +192,9 @@ function gilding(parent,ink) {
 export async function createLetter(parent) {
   const fonts=Promise.allSettled([
 
-    document.fonts.load('600 61px "DM Sans"'),
+    document.fonts.load('200px "Great Vibes"'),
+    document.fonts.load('600 132px "Bodoni Moda"'),
+    document.fonts.load('600 94px "DM Sans"'),
     document.fonts.load('italic 600 245px "Cormorant Garamond"')
   ]);
   const loader=new THREE.TextureLoader();
@@ -201,7 +203,7 @@ export async function createLetter(parent) {
   const garden=makeGarden(parent,arch,atlas);
   const border=createBorder(parent,botany);
   await Promise.race([fonts,new Promise(resolve=>setTimeout(resolve,1200))]);
-  const lift=inscription(parent,ink.image);
+  const lift=inscription(parent);
   return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){
     // Only upload when the matched camera pose changes. Keep the frame on device.
     if(frame && foil.cameraInk.value===ink){
@@ -222,6 +224,7 @@ export async function createLetter(parent) {
     lift(t);
   }};
 }
+
 
 
 

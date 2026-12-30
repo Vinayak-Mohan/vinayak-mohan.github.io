@@ -1,185 +1,167 @@
 import * as T from 'three';
-import {traceSurface} from './ar-trace.js?v=relief5';
 
-const ease=(time,start,duration)=>T.MathUtils.smootherstep(time,start,start+duration);
-const mix=T.MathUtils.lerp;
+const ease=(t,start,duration)=>T.MathUtils.smootherstep(t,start,start+duration);
 
-// Trace the actual calligraphy. Stagger the lift across the strokes, keeping
-// the first and last positions in the same coordinates as the printed ink.
-function script(parent,image,box,start,finish,width){
-  const [left,top,w,h]=box;
-  const geometry=traceSurface(image,box,w,h,(u,v,d)=>[
-    (u-.5)*w/1280,(.5-v)*h/1280,0,.003*(1-Math.exp(-d*.65))
-  ]);
-  const origin=new T.Vector3((left+w/2-640)/1280,(631-top-h/2)/1280,.003);
-  const target=new T.Vector3(0,...finish);
-  const material=new T.ShaderMaterial({
-    transparent:true,
-    uniforms:{age:{value:0},exit:{value:0},origin:{value:origin},target:{value:target},
-      zoom:{value:width*1280/w},span:{value:w/1280}},
-    vertexShader:`
-      uniform float age,exit,zoom,span;
-      uniform vec3 origin,target;
-      varying float foil,progress,alpha;
-      void main(){
-        float u=position.x/span+.5;
-        float elapsed=age-.30*u;
-        float f=smoothstep(0.,1.54,elapsed)*(1.-exit);
-        float pitch=.77*f;
-        mat2 turn=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch));
-        vec3 p=position*mix(1.,zoom,f);
-        p.yz=turn*p.yz;
-        p+=mix(origin,target,f);
-        p.z+=.022*sin(3.14159*f);
-        vec3 n=normal;
-        n.yz=turn*n.yz;
-        float reflection=dot(normalize(normalMatrix*n),normalize(vec3(-.4,.6,.8)));
-        foil=1.-smoothstep(.0006,.0025,position.z);
-        progress=pow(max(0.,cos(5.*u-age*2.6)),18.)*.42+max(0.,reflection)*.13;
-        alpha=smoothstep(-.15,.15,elapsed)*(1.-smoothstep(.74,1.,exit));
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-      }`,
-    fragmentShader:`
-      varying float foil,progress,alpha;
-      void main(){
-        if(alpha<.01)discard;
-        vec3 enamel=vec3(.44,.012,.079)+vec3(.46,.18,.08)*progress;
-        gl_FragColor=vec4(mix(enamel,vec3(.96,.66,.22)+progress,foil),alpha);
-      }`
-  });
-  const letters=new T.Mesh(geometry,material);
-  letters.frustumCulled=false;
-  letters.renderOrder=6;
-  parent.add(letters);
-  // A few highlights peel away along the stroke as the name lifts.
-  const dust=new T.BufferGeometry();
-  const positions=geometry.getAttribute('position');
-  const seeds=[];
-  for(let i=0;i<32;i++){
-    const k=Math.floor((i+.5)*positions.count/32);
-    seeds.push(positions.getX(k),positions.getY(k),i);
-  }
-  dust.setAttribute('position',new T.Float32BufferAttribute(seeds,3));
-  const glints=new T.Points(dust,new T.ShaderMaterial({
-    uniforms:material.uniforms,transparent:true,depthWrite:false,
-    vertexShader:`
-      uniform float age,span,zoom;
-      uniform vec3 origin,target;
-      varying float light;
-      void main(){
-        float id=position.z;
-        float f=clamp((age-.3*(position.x/span+.5)-.21*sin(id*3.7))/1.9,0.,1.);
-        float lift=smoothstep(0.,1.,f);
-        vec3 p=mix(origin,target,lift);
-        p.xy+=position.xy*mix(1.,zoom,lift);
-        light=sin(f*3.14159);
-        p+=light*vec3(.037*cos(id),.028*sin(id*2.),.03+.055*fract(id*.618));
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-        gl_PointSize=light*(4.+5.*fract(id*.38));
-      }`,
-    fragmentShader:`
-      varying float light;
-      void main(){
-        vec2 p=abs(gl_PointCoord-.5);
-        float star=max(0.,1.-2.*length(p)-28.*p.x*p.y);
-        gl_FragColor=vec4(1.,.76,.23,star*light);
-      }`
-  }));
-  glints.frustumCulled=false;
-  glints.renderOrder=8;
-  parent.add(glints);
-  return time=>{
-    glints.visible=time>start && time<start+2.45;
-    letters.visible=time>start-.15 && time<21.7;
-    material.uniforms.age.value=time-start;
-    material.uniforms.exit.value=ease(time,19.9,1.8);
-  };
-}
 
-function plaque(parent,width,height,paint){
+// Centre on the actual glyph bounds, including flourishes and descenders.
+function label(text,font,weight=0){
   const canvas=document.createElement('canvas');
   canvas.width=1024;
-  canvas.height=Math.round(1024*height/width);
+  canvas.height=512;
   const ctx=canvas.getContext('2d');
-  ctx.translate(512,canvas.height/2);
-  ctx.textAlign='center';
-  ctx.textBaseline='middle';
-  paint(ctx);
-  const map=new T.CanvasTexture(canvas);
-  map.colorSpace=T.SRGBColorSpace;
-  map.anisotropy=4;
-  const material=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,side:T.DoubleSide});
-  const mesh=new T.Mesh(new T.PlaneGeometry(width,height),material);
-  mesh.renderOrder=7;
-  parent.add(mesh);
-  return mesh;
-}
-
-function lettering(ctx,text,font){
   ctx.font=font;
+  const m=ctx.measureText(text);
+  const w=m.actualBoundingBoxRight+m.actualBoundingBoxLeft;
+  const h=m.actualBoundingBoxAscent+m.actualBoundingBoxDescent;
+  const scale=Math.min(956/w,470/h);
+  ctx.translate(512,256);
+  ctx.scale(scale,scale);
+  const x=m.actualBoundingBoxLeft-w/2;
+  const y=m.actualBoundingBoxAscent-h/2;
+  ctx.fillStyle=ctx.strokeStyle='white';
+  ctx.lineWidth=weight;
   ctx.lineJoin='round';
-  ctx.lineWidth=10;
-  ctx.strokeStyle='#fff0d4';
-  ctx.strokeText(text,0,0,975);
-  ctx.fillStyle='#660d23';
-  ctx.strokeStyle=ctx.fillStyle;
-  ctx.lineWidth=1.6;
-  ctx.strokeText(text,0,0,975);
-  ctx.fillText(text,0,0,975);
+  if(weight)ctx.strokeText(text,x,y);
+  ctx.fillText(text,x,y);
+  return canvas;
 }
 
-export function inscription(parent,image){
-  const groom=script(parent,image,[540,455,198,82],7.03,[.145,.175],.268);
-  const bride=script(parent,image,[450,570,235,69],7.85,[.052,.086],.33);
-  const amp=plaque(parent,.19,.056,ctx=>{
-    ctx.fillStyle='#b87b26';
-    for(const x of [-462,143])ctx.fillRect(x,-3,319,6);
-    lettering(ctx,'&','italic 600 250px "Cormorant Garamond",serif');
-  });
-  const date=plaque(parent,.45,.073,ctx=>lettering(ctx,'11 FEBRUARY 2027','bold 100px Georgia,serif'));
-  const timing=plaque(parent,.51,.058,ctx=>lettering(ctx,'MUHURTHAM  ·  9:50 – 10:20 AM','600 64px "DM Sans",sans-serif'));
-  const calendar=plaque(parent,.086,.09,ctx=>{
-    ctx.fillStyle='#80142d';
-    ctx.beginPath();
-    ctx.roundRect(-380,-384,760,780,60);
-    ctx.fill();
-    ctx.fillStyle='#ffdf94';
-    ctx.fillRect(-380,-204,760,16);
-    ctx.font='bold 176px serif';
-    ctx.fillText('FEB',0,-280);
-    ctx.fillStyle='#fff6df';
-    ctx.font='bold 592px serif';
-    ctx.fillText('11',0,138);
-  });
-  amp.position.set(0,.102,.13);
-  date.position.set(0,-.019,.035);
-  timing.position.set(0,-.076,.021);
-  function reveal(mesh,t,start,duration){
-    const f=ease(t,start,duration);
-    mesh.visible=f>0 && t<20.7;
-    mesh.material.opacity=f*(1-ease(t,19.7,1));
-    mesh.rotation.x=.72*f;
-    mesh.scale.setScalar(.78+.22*f);
+// Use the same ink mask for the gold trail's destinations and the final
+// calligraphy. Each mote lands on a stroke just ahead of the enamel reveal.
+function stardust(group,canvas,width,start,side,clock){
+  const pixels=canvas.getContext('2d').getImageData(0,0,1024,512).data;
+  const points=[];
+  for(let x=20;x<1004;x+=1){
+    const rows=[];
+    for(let y=0;y<512;y+=3)if(pixels[(y*1024+x)*4+3]>100)rows.push(y);
+    if(!rows.length)continue;
+    const y=rows[(x*137)%rows.length];
+    points.push((x/1024-.5)*width,(.5-y/512)*width*.5,x/1024);
   }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
+  const material=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{clock,start:{value:start},side:{value:side},source:{value:new T.Vector3()}},
+    vertexShader:`
+      uniform float clock,start,side;
+      uniform vec3 source;
+      varying float light;
+      varying float seed;
+      void main(){
+        seed=fract(position.z*197.43);
+        float u=position.z;
+        float age=clock-start-u*1.36;
+        float f=smoothstep(-1.16,0.,age+.065*seed);
+        vec3 end=vec3(position.x,position.y*smoothstep(.75,1.,f),.003);
+        vec3 a=source+vec3(side*.31,-.05,.09);
+        vec3 b=side>0.?vec3(.36,-.055,.12):end+vec3(-.21,-.105,.12);
+        float g=1.-f;
+        vec3 p=g*g*g*source+3.*g*g*f*a+3.*g*f*f*b+f*f*f*end;
+        float spread=sin(3.14159*f)*(.001+.015*pow(seed,4.));
+        float spin=12.*f+seed*31.;
+        p+=spread*vec3(cos(spin),sin(spin),cos(spin*.67));
+        light=smoothstep(-1.17,-.95,age)*(1.-smoothstep(-.07,.38,age));
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+        gl_PointSize=light*(3.+seed*5.+step(.987,seed)*16.);
+      }`,
+    fragmentShader:`
+      varying float light;
+      varying float seed;
+      void main(){
+        vec2 p=abs(gl_PointCoord-.5);
+        float halo=exp(-10.*dot(p,p));
+        float star=max(0.,1.-2.*length(p)-28.*p.x*p.y);
+        gl_FragColor=vec4(mix(vec3(.9,.51,.08),vec3(1.,.99,.8),star),
+          light*(.38*halo+.84*star)*(.48+.52*seed));
+      }`
+  });
+  const trail=new T.Points(geo,material);
+  trail.renderOrder=10;
+  trail.frustumCulled=false;
+  group.add(trail);
   return t=>{
-    groom(t);
-    bride(t);
-    reveal(amp,t,9.26,.84);
-    amp.scale.x*=ease(t,9.26,.84);
-    const travel=ease(t,10.1,1.52);
-    calendar.visible=t>10 && t<12.14;
-    calendar.material.opacity=ease(t,10,.24)*(1-ease(t,11.55,.58));
-    calendar.position.set(mix(-.215,0,travel),mix(-.123,-.019,travel),.004+.03*travel+.076*Math.sin(Math.PI*travel));
-    const flip=Math.PI*ease(t,10.47,1.04);
-    calendar.rotation.x=.72*travel+flip;
+    trail.visible=t>start-1.2 && t<start+1.8;
+    if(trail.visible){
+      material.uniforms.source.value.set(0,.399,.193)
+        .sub(group.position).applyAxisAngle(axis,-group.rotation.x);
+    }
+  };
+}
+const axis=new T.Vector3(1,0,0);
 
-    calendar.scale.setScalar(1+.44*Math.sin(Math.PI*travel));
-    if(flip>Math.PI/2)calendar.scale.y*=-1;
-    reveal(date,t,11.68,.88);
-    reveal(timing,t,12.53,.96);
+function line(root,clock,canvas,width,y,z,start,side=0){
+  const group=new T.Group();
+  root.add(group);
+  const map=new T.CanvasTexture(canvas);
+  map.anisotropy=4;
+  const material=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,
+    uniforms:{ink:{value:map},clock,start:{value:start},script:{value:side!==0}},
+    vertexShader:`
+      varying vec2 tex;
+      void main(){
+        tex=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 tex;
+      uniform float clock,start;
+      uniform bool script;
+      uniform sampler2D ink;
+      void main(){
+        float x=script?tex.x:abs(tex.x-.5);
+        float age=clock-start-x*(script?1.36:.76);
+        float show=smoothstep(-.12,.24,age)*(1.-smoothstep(19.6,20.85,clock+x*.48));
+        vec2 d=vec2(.003,.006);
+        float core=texture2D(ink,tex).a;
+        float edge=texture2D(ink,tex+vec2(0.,d.y)).a;
+        float shade=texture2D(ink,tex+vec2(-d.x,d.y*2.)).a;
+        float shine=1.-smoothstep(.01,.36,abs(age-.06));
+        float pass=1.-smoothstep(0.,.09,abs(tex.x-(clock-14.3)*.56+tex.y*.15));
+        vec3 burgundy=mix(vec3(.31,.018,.085),vec3(.62,.055,.14),tex.y);
+        vec3 gold=vec3(.96,.64,.19);
+        vec3 color=mix(gold,burgundy,core);
+        color=mix(color,vec3(1.,.85,.42),shine+.46*pass);
+        float alpha=max(core,edge*(script ? .85 : .26));
+        gl_FragColor=vec4(mix(vec3(.35,.13,.02),color,alpha),show*max(alpha,shade*.23));
+      }`
+  });
+  material.forceSinglePass=true;
+  const mesh=new T.Mesh(new T.PlaneGeometry(width,width*.5),material);
+  mesh.renderOrder=7;
+  group.add(mesh);
+  const trail=side?stardust(group,canvas,width,start,side,clock):null;
+  return t=>{
+    group.visible=t>start-1.2 && t<20.9;
+    const raised=ease(t,start-.24,1.57)*(1-ease(t,19.65,1.41));
+    group.position.set(0,y-.026*(1-raised),z-.024*(1-raised));
+    group.rotation.x=.46+.26*raised;
+    if(trail)trail(t);
   };
 }
 
+export function inscription(root){
+  const clock={value:0};
+  const script='200px "Great Vibes", "Cormorant Garamond", serif';
+  const amp=label('&','italic 600 200px "Cormorant Garamond",serif',2);
+  const ctx=amp.getContext('2d');
+  ctx.resetTransform();
+  ctx.fillStyle='#fff';
+  ctx.fillRect(15,253,270,6);
+  ctx.fillRect(739,253,270,6);
+  const updates=[
+    line(root,clock,label('Vinayak',script,3),.286,.151,.15,8.03,-1),
+    line(root,clock,label('Aambadi',script,3),.342,.052,.077,9.29,1),
+    line(root,clock,amp,.08,.091,.111,9.51),
+    line(root,clock,label('11 February 2027','600 132px "Bodoni Moda",serif',1),.366,-.036,.034,11.27),
+    line(root,clock,label('MUHURTHAM   ·   9:50 – 10:20 AM','600 94px "DM Sans",sans-serif'),.48,-.085,.024,12.02)
+  ];
+  return t=>{
+    clock.value=t;
+    for(const update of updates)update(t);
+  };
+}
 
 
 
