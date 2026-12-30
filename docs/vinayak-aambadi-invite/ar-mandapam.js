@@ -3,7 +3,7 @@ import {foliage} from './ar-flora.js?v=temple3';
 import {traceSurface} from './ar-trace.js?v=relief5';
 const {sin,cos,PI}=Math;
 const V=(...v)=>new T.Vector3(...v),tau=2*PI;
-const X=.406,Y=.396,H=1.025;
+const X=.406,Y=.396,H=.836;
 const smooth=(t,a,b)=>T.MathUtils.smootherstep(t,a,b);
 
 // Pixel coordinates refer to the two full-resolution artwork sheets.
@@ -92,13 +92,13 @@ function structure(root,metal,flowers,time,cut){
     });
     return g;
   }
-  const shaft=turned(metal,185,171,873,.977,.000856,[
+  const shaft=turned(metal,185,171,873,H-.048,.000856,[
     [872,0],[870,68],[858,76],[848,74],[841,70],[819,64],[804,53],[795,43],[790,49],[778,42],[761,37],[746,34],[730,33],[724,39],[706,40],[690,34],[679,37],[663,39],[645,32],[632,29],[590,24],[579,28],[568,27],[559,34],[550,32],[539,30],[526,34],[513,35],[501,31],[487,25],[479,31],[459,30],[443,25],[398,22],[390,29],[381,31],[370,26],[361,33],[348,38],[335,36],[325,27],[310,34],[297,30],[284,23],[269,22],[255,28],[246,34],[230,38],[217,35],[209,33],[198,41],[182,35],[172,39],[171,0]
   ]);
   const finial=turned(metal,185,6,97,.108,.00091,[[96,0],[95,43],[84,39],[79,32],[70,17],[64,24],[56,28],[49,26],[41,15],[36,9],[31,13],[23,12],[16,7],[7,0]]);
   const head=casket(metal,.088,.086,.085,[142,97,86,71],[155,73,60,18]);
   const curtain=traceSurface(metal.image,[363,5,181,875],22,112,(u,v,d)=>[
-    .096*(u-.5)+.012*sin(v*6),-.755*v,.01*sin(v*7),.024*(1-Math.exp(-d*.4))]);
+    .096*(u-.5)+.012*sin(v*6),-.737*H*v,.01*sin(v*7),.024*(1-Math.exp(-d*.4))]);
   for(const s of [-1,1])for(const e of [-1,1]){
     const x=X*s,y=Y*e,start=1+.16*s-.31*e;
     const pillar=group(x,y,0,start,start+1.94);
@@ -155,7 +155,7 @@ function structure(root,metal,flowers,time,cut){
     });
   }
   const swags=traceSurface(flowers.image,[190,301,1791,399],185,48,(u,v,d)=>{
-    const hang=.196*(v-.125);
+    const hang=.157*(v-.125);
     return [.703*(u-.5),-hang,.008*sin(u*4*PI)+.06*hang,.016*(1-Math.exp(-d*.51))];
   });
   const festoon=mesh(root,swags,near,0,-Y-.027,H-.029);festoon.rotation.x=PI/2;
@@ -271,17 +271,19 @@ function pendant(root,map){
   const g=traceSurface(map.image,region,48,60,(u,v,d)=>[.085*(u-.5),.139*(.08-v),0,.016*(1-Math.exp(-d*.19))]);
   const charm=new T.Mesh(g,new T.MeshBasicMaterial({map,alphaTest:.37}));
   charm.rotation.x=PI/2-.42;
-  const chain=new T.InstancedMesh(new T.TorusGeometry(.0045,.00135,5,10),new T.MeshBasicMaterial({color:0xe9a338}),82);
+  const drop=H-.274;
+  const links=Math.round(drop/.0093)+1;
+  const chain=new T.InstancedMesh(new T.TorusGeometry(.0045,.00135,5,10),new T.MeshBasicMaterial({color:0xe9a338}),links);
   const pose=new T.Object3D();
-  for(let i=0;i<82;i++){
-    pose.position.set(0,0,-i*.0093);
+  for(let i=0;i<links;i++){
+    pose.position.set(0,0,-i*drop/(links-1));
     pose.scale.y=1.28;pose.rotation.set(PI/2,i%2?.92:0,0);pose.updateMatrix();chain.setMatrixAt(i,pose.matrix);
   }
   chain.frustumCulled=false;pivot.add(charm,chain);
   return t=>{
     const k=smooth(t,5.41,7.24);
     pivot.visible=k>0;chain.scale.z=k;
-    charm.position.z=-.751*k;
+    charm.position.z=-drop*k;
     charm.scale.setScalar(smooth(t,5.48,6.48));
     pivot.rotation.y=.074*sin((t-5.4)*3.4)*Math.exp(-Math.max(0,t-6)*.51)+.013*sin(t*1.59);
   };
@@ -347,7 +349,7 @@ export function mandapam(root,atlas,metal,festoon,flowers){
   return (t,view)=>{
     time.value=t;
     // Open the sightline for overhead scans, without altering the card pose.
-    cut.value=smooth(view.z,.684,.805);
+    cut.value=smooth(view.z,.648,.735);
     assemble(t);reveal(t);
   };
 }
