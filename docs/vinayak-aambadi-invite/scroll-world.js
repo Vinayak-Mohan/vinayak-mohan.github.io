@@ -42,31 +42,22 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   // A bounded window of native-size frames for sub-frame scrolling and reversals.
   const decoded = new Map();
   let lastDestination = 0, stride = 1;
-  let motionPosition, lastInput, lastMove = 0;
+  let motionPosition;
   function followSwipe(goal, elapsed) {
-    const settled = motionPosition === lastInput;
-    const change = goal - lastInput;
-    const reversing = change * lastMove < 0;
-    if (change) lastMove = change;
-    lastInput = goal;
-    // Follow fine adjustments directly. Once a fling starts, keep easing
-    // through the browser's own deceleration until the remaining gap closes.
+    if (motionPosition === undefined) motionPosition = goal;
     const dt = elapsed > 80 ? 16.67 : Math.max(0, Math.min(40, elapsed));
-    if (motionPosition === undefined || reversing ||
-        (settled && Math.abs(change) <= dt * .075)) {
-      motionPosition = goal;
-      return goal;
-    }
     const gap = goal - motionPosition;
-    // Ease to the latest scroll position with no queue of obsolete seeks.
-    // A small finishing speed bounds the tail even after a full-page flick.
-    const advance = Math.max(dt * .012, Math.abs(gap) * (1 - Math.exp(-dt / 152)));
-    if (Math.abs(gap) <= advance + .001) {
+    // Direct response for fine adjustments, with a little more damping on
+    // large flicks. A reversal follows the same curve from the displayed pose.
+    const distance = Math.abs(gap);
+    const damping = 20 + 62 * Math.min(1, distance / 190);
+    const advance = Math.max(dt * .075, distance * (1 - Math.exp(-dt / damping)));
+    if (distance <= advance + .001) {
       motionPosition = goal;
-      return goal;
+    } else {
+      motionPosition += Math.sign(gap) * advance;
+      schedule();
     }
-    motionPosition += Math.sign(gap) * advance;
-    schedule();
     return motionPosition;
   }
   const windowSize = 8;
@@ -229,12 +220,10 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       if (player !== video || player.seeking || player.readyState < 2) return;
       const frame = soughtFrame;
       if (frame < 0 || !active || preference.matches) return;
-      // Ignore a seek that finishes between a new scroll event and its paint.
-      if (target * (config.frames - 1) !== lastInput) { schedule(); return; }
       const position = lastDestination;
       const delta = position - frame;
       const closer = Math.abs(delta) < Math.abs(position - playhead.position);
-      const canAdvance = frame > 0 && closer && canPresentPose(frame);
+      const canAdvance = frame > 0 && closer && canPresentPose(frame, position);
       // A very fast swipe can outrun the window. Show useful progress without
       // evicting nearby poses for a frame that's already far behind.
       if (Math.abs(delta) > 12 || (stride > 2 && Math.abs(delta) > 1)) {
@@ -292,12 +281,13 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   }
   // The nearest whole frame can be just past the resting point. Wait for
   // both neighbours there so the final blend never steps back across it.
-  function canPresentPose(frame) {
+  function canPresentPose(frame, destination) {
+    const delta = frame - playhead.position;
     const goal = target * (config.frames - 1);
-    return (goal - frame) * (frame - playhead.position) >= 0;
+    return (goal - frame) * delta >= 0 &&
+           (Math.round(destination) - frame) * delta >= 0;
   }
   function scrubVideo(destination) {
-    if (video.readyState < 2 && !decoded.size) return;
     const first = Math.floor(destination);
     const second = Math.ceil(destination);
     const nearest = Math.round(destination);
@@ -316,7 +306,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       needsPaint = false;
     } else if (before && after && (needsPaint || playhead.position !== destination)) {
       presentFrame(before, destination, first === second ? null : after);
-    } else if ((!before || !after) && decoded.has(nearest) && canPresentPose(nearest) &&
+    } else if ((!before || !after) && decoded.has(nearest) && canPresentPose(nearest, destination) &&
                (needsPaint || Math.abs(destination-nearest) < Math.abs(destination-playhead.position))) {
       presentFrame(decoded.get(nearest), nearest);
     }
@@ -451,8 +441,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     // Stop here. Only fresh scroll/resize input or a completed decoder may repaint.
   }
   function release() {
-    motionPosition = lastInput = undefined;
-    lastMove = 0;
+    motionPosition = undefined;
     epoch++;
     if (raf) cancelAnimationFrame(raf); raf = 0; last = 0;
     pending.forEach(task => {task.cancelled = true;}); pending.clear();
