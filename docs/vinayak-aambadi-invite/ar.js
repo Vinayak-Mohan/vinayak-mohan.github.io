@@ -1,4 +1,4 @@
-import {createPaperLock} from './ar-paper.js?v=blessing13';
+import {createPaperLock} from './ar-paper.js?v=stable14';
 import * as THREE from 'three';
 import {createLetter} from './ar-scene.js?v=blessing13';
 

@@ -12,7 +12,7 @@ function templates(image) {
   const data=ctx.getImageData(0,0,c.width,c.height).data;
   const patches=[];
   for(const sign of [-1,1]){
-    for(const along of [-550,-385,-202,0,202,385,550]){
+    for(const along of [-550,-474,-385,-295,-202,-102,0,102,202,295,385,474,550]){
       for(const vertical of [false,true]){
         if(vertical && Math.abs(along)>500)continue;
         const x=vertical?sign*546:along;
@@ -26,7 +26,7 @@ function templates(image) {
         }
         const mean=total/values.length;
         const norm=Math.sqrt(values.reduce((sum,v)=>sum+(v-mean)**2,0));
-        if(norm>0)patches.push({x:x/1280,y:y/1280,ink:values.map(v=>(v-mean)/norm)});
+        if(norm>0)patches.push({primary:[0,202,385,550].includes(Math.abs(along)),x:x/1280,y:y/1280,ink:values.map(v=>(v-mean)/norm)});
       }
     }
   }
@@ -130,7 +130,10 @@ function fit(matches,h,limit=3){
 }
 
 export function createPaperLock(tracker,image){
-  const patches=templates(image);
+  const dense=templates(image);
+  // Wide searches use the original 24 patches. The final local fit adds
+  // 24 interleaved samples without doubling the cost of a wide search.
+  const patches=dense.filter(p=>p.primary);
   const w=tracker.inputWidth,height=tracker.inputHeight;
   const focal=tracker.getProjectionMatrix()[5]*height/2;
   const gray=new Uint8Array(w*height);
@@ -138,6 +141,8 @@ export function createPaperLock(tracker,image){
   const horizontal=new Vector3(),vertical=new Vector3(),normal=new Vector3();
   let previous=null,older=null,lastTime=0,interval=0,steady=null;
   const tiltVelocity=new Vector3(), residual=new Vector3();
+  let lastMeasurement=null;
+  let steadyScale=0;
   let attempt=0;
   return (world,centre,reset,frame,now=performance.now())=>{
     if(reset)previous=older=steady=null;
@@ -157,8 +162,8 @@ export function createPaperLock(tracker,image){
     for(let i=0;i<gray.length;i++)gray[i]=255-data[4*i+1];
     const base=previous||h;
     const width=Math.hypot(base[0]-base[2]*base[6],base[3]-base[5]*base[6]);
-    function locate(seed,radius){
-      const matches=patches.map(p=>match(p,seed,gray,w,height,radius)).filter(Boolean);
+    function locate(seed,radius,points=patches){
+      const matches=points.map(p=>match(p,seed,gray,w,height,radius)).filter(Boolean);
       if(matches.length<9)return null;
       let estimate=seed;
       if(!previous || radius>8){
@@ -217,11 +222,12 @@ export function createPaperLock(tracker,image){
       if(motion>4 && motion<width*.45)locked=locate(seed,10);
     }
     if(!locked && previous)locked=locate(previous,8);
-    if(!locked && previous)locked=locate(previous,Math.min(32,2*Math.ceil(width*.022)));
+    if(!locked && previous)locked=locate(previous,8,dense);
+    if(!locked && previous)locked=locate(previous,Math.min(32,2*Math.ceil(width*.022)),dense);
     if(!locked && previous)locked=locate(previous,Math.min(81,3*Math.ceil(width*.044)));
     if(!locked && world){
       const span=Math.min(40,2*Math.ceil(width*.032));
-      locked=locate(h,span);
+      locked=locate(h,span)||locate(h,span,dense);
       if(!locked){
         // A lens with a wider field of view can bias the initial depth.
         // Start again from the projected centre with less foreshortening.
@@ -260,7 +266,9 @@ export function createPaperLock(tracker,image){
     if(previous && Math.hypot(locked[6]-previous[6],locked[7]-previous[7])>.003){
       locked=locate(locked,2)||locked;
     }
-    const [a,b,c,d,f,g,m,n]=locked;
+    // Keep the search history independent of the display refinement.
+    const measured=previous ? locate(locked,2,dense)||locked : locked;
+    const [a,b,c,d,f,g,m,n]=measured;
     // Reconstruct the depth axis from the same print fit as the two paper axes.
     // The recognition matrix may be stale or entirely absent during a tilt.
     for(const [i,x,y,z] of [[0,a,d,m],[4,b,f,n],[12,c,g,1]]){
@@ -277,21 +285,32 @@ export function createPaperLock(tracker,image){
       return null;
     }
     normal.normalize();
-    if(previous && steady && dt>0 && dt<125){
-      // Predict continuous tilt so small measurement errors can be damped
-      // without leaving the roof behind the moving paper.
-      steady.addScaledVector(tiltVelocity,dt).normalize();
+    const scale=Math.sqrt(area)/range;
+    if(previous && steady && dt>0 && dt<160){
+      // Estimate real changes in foreshortening from opposite edges.
+      // Translation cancels, so a moving phone can still have steady tilt.
+      const elapsed=Math.max(8,dt);
+      const bend=Math.hypot(m-lastMeasurement[6],n-lastMeasurement[7])*focal/width;
+      const moving=Math.min(1,bend/.005);
+      const response=moving*moving*(3-2*moving);
+      const tau=190-151*response;
+      const gain=1-Math.exp(-Math.min(60,elapsed)/tau);
+      tiltVelocity.multiplyScalar(.77+.23*response);
+      steady.addScaledVector(tiltVelocity,Math.min(60,elapsed)).normalize();
       residual.subVectors(normal,steady);
-      const motion=Math.min(1,residual.length()/.024);
-      const gain=1-Math.exp(-dt/(52-44*motion));
       steady.addScaledVector(residual,gain).normalize();
-      tiltVelocity.addScaledVector(residual,gain*gain/dt);
+      tiltVelocity.addScaledVector(residual,gain*gain/elapsed);
       tiltVelocity.addScaledVector(steady,-steady.dot(tiltVelocity));
+      const change=Math.abs(scale-steadyScale)/scale;
+      steadyScale+=(scale-steadyScale)*(1-Math.exp(-elapsed/(2+88/(1+(change/.0018)**4))));
     }else{
       steady=normal.clone();
+      steadyScale=scale;
+
       tiltVelocity.set(0,0,0);
     }
-    normal.copy(steady).multiplyScalar(Math.sqrt(area));
+    lastMeasurement=measured;
+    normal.copy(steady).multiplyScalar(steadyScale*range);
     older=previous;
     previous=locked;
     interval=dt;
