@@ -3,7 +3,7 @@ import {foliage} from './ar-flora.js?v=temple3';
 import {traceSurface} from './ar-trace.js?v=relief5';
 const {sin,cos,PI}=Math;
 const V=(...v)=>new T.Vector3(...v),tau=2*PI;
-const X=.406,Y=.396,H=.769;
+const X=.406,Y=.396,H=.696;
 const smooth=(t,a,b)=>T.MathUtils.smootherstep(t,a,b);
 
 // Pixel coordinates refer to the two full-resolution artwork sheets.
@@ -315,6 +315,35 @@ function pools(root,time){
   const floor=new T.Mesh(g,m);floor.renderOrder=-3;floor.position.z=.001;root.add(floor);
 }
 
+// The original garden birds share one relief, hinged at their feet.
+function songbirds(root,atlas){
+  const region=[147,134,402,417].map(n=>n*atlas.image.width/1280);
+  const shape=traceSurface(atlas.image,region,64,66,(u,v,d)=>[
+    .129*(u-.59),.134*(.71-v),0,.016*(1-Math.exp(-d*.21))
+  ]);
+  const enamel=new T.MeshBasicMaterial({map:atlas,side:T.DoubleSide,alphaTest:.34});
+  const pair=[-1,1].map(s=>{
+    const perch=new T.Group(),bird=new T.Mesh(shape,enamel);
+    perch.rotation.x=1.15;
+    perch.add(bird);root.add(perch);
+    return {s,perch,bird};
+  });
+  return t=>{
+    for(const {s,perch,bird} of pair){
+      const age=t-4.87-s*.29;
+      perch.visible=age>0;
+      if(age<=0)continue;
+      const land=smooth(age,0,1.04),hop=1-land;
+      const settle=Math.max(0,age-1.04);
+      const nod=Math.max(0,sin(t*1.54+s*1.71))**14;
+      perch.position.set(s*(.223+.104*hop),Y-.025+.04*hop,H+.066+.036*hop+.039*sin(PI*land));
+      const k=smooth(age,0,.63);
+      bird.scale.set(-s*k,k*(1-.034*nod),k);
+      bird.rotation.z=s*(.19*hop+.038*sin(t*2.15+s)+.125*nod+.1*sin(13*settle)*Math.exp(-5*settle));
+    }
+  };
+}
+
 export function mandapam(root,atlas,metal,festoon,flowers){
   for(const map of [atlas,metal,festoon,flowers]){map.colorSpace=map===metal||map===festoon?T.NoColorSpace:T.SRGBColorSpace;map.anisotropy=4}
   const time={value:0},cut={value:0};
@@ -344,13 +373,13 @@ export function mandapam(root,atlas,metal,festoon,flowers){
 
 
   rose.build();
-  const reveal=pendant(root,atlas);
+  const reveal=pendant(root,atlas),perch=songbirds(root,atlas);
   pools(root,time);fire(root,time);shower(root,time);
   return (t,view)=>{
     time.value=t;
     // Open the sightline for overhead scans, without altering the card pose.
-    cut.value=smooth(view.z,.648,.735);
-    assemble(t);reveal(t);
+    cut.value=smooth(view.z,.605,.696);
+    assemble(t);reveal(t);perch(t);
   };
 }
 

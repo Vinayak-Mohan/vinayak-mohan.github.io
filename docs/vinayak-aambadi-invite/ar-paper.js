@@ -41,8 +41,14 @@ function match(patch,h,gray,w,height,radius){
   const k=5/(1280*z);
   const ax=(h[0]-h[6]*cx)*k,ay=(h[3]-h[6]*cy)*k;
   const bx=(h[1]-h[7]*cx)*k,by=(h[4]-h[7]*cy)*k;
-  const margin=radius+6*Math.max(Math.abs(ax)+Math.abs(bx),Math.abs(ay)+Math.abs(by))+3;
-  if(cx<margin||cy<margin||cx>w-margin||cy>height-margin)return null;
+  // Clip the search window, retaining inward candidates near a screen edge.
+  // Reserve four pixels for peak refinement and one for rounding.
+  const mx=6*(Math.abs(ax)+Math.abs(bx))+5,my=6*(Math.abs(ay)+Math.abs(by))+5;
+  const step=radius>40?3:2;
+  const left=Math.max(-radius,step*Math.ceil((mx-cx)/step));
+  const top=Math.max(-radius,step*Math.ceil((my-cy)/step));
+  const right=Math.min(radius,w-mx-cx),bottom=Math.min(radius,height-my-cy);
+  if(left>right||top>bottom)return null;
   const offsets=patch.offsets??=new Int32Array(169);
   let n=0;
   for(let j=-6;j<=6;j++)for(let i=-6;i<=6;i++){
@@ -70,7 +76,7 @@ function match(patch,h,gray,w,height,radius){
     // For abrupt rotation, search a wider area with a sparse subset of
     // samples. Recheck the strongest candidates at full resolution.
     const peaks=[];
-    for(let j=-radius;j<=radius;j+=3)for(let i=-radius;i<=radius;i+=3){
+    for(let j=top;j<=bottom;j+=3)for(let i=left;i<=right;i+=3){
       const base=i+j*w;
       let sum=0,energy=0,dot=0;
       for(let k=0;k<169;k+=5){
@@ -86,7 +92,12 @@ function match(patch,h,gray,w,height,radius){
       if(peaks.length>6)peaks.pop();
     }
     for(const peak of peaks)search(peak.i,peak.j,2,1);
-  }else search(0,0,radius,2);
+  }else {
+    for(let j=top;j<=bottom;j+=2)for(let i=left;i<=right;i+=2){
+      const corr=score(i,j);
+      if(corr>best){best=corr;u=i;v=j}
+    }
+  }
   search(u,v,1,1);
   if(best<.47)return null;
   const refine=(a,b)=>Math.max(-.5,Math.min(.5,.5*(a-b)/Math.min(-.0001,a+b-2*best)));
@@ -125,10 +136,11 @@ export function createPaperLock(tracker,image){
   const gray=new Uint8Array(w*height);
   const matrix=new Matrix4();
   const horizontal=new Vector3(),vertical=new Vector3(),normal=new Vector3();
-  let previous=null;
+  let previous=null,older=null,lastTime=0,interval=0,steady=null;
   let attempt=0;
-  return (world,centre,reset,frame)=>{
-    if(reset)previous=null;
+  return (world,centre,reset,frame,now=performance.now())=>{
+    if(reset)previous=older=steady=null;
+    const dt=now-lastTime;
     if(!world && !previous)return null;
     if(world)matrix.fromArray(world).multiply(centre);
     const e=matrix.elements;
@@ -142,7 +154,8 @@ export function createPaperLock(tracker,image){
     const ctx=frame.getContext("2d");
     const data=ctx.getImageData(0,0,w,height).data;
     for(let i=0;i<gray.length;i++)gray[i]=255-data[4*i+1];
-    const width=Math.hypot(h[0]-h[2]*h[6],h[3]-h[5]*h[6]);
+    const base=previous||h;
+    const width=Math.hypot(base[0]-base[2]*base[6],base[3]-base[5]*base[6]);
     function locate(seed,radius){
       const matches=patches.map(p=>match(p,seed,gray,w,height,radius)).filter(Boolean);
       if(matches.length<9)return null;
@@ -185,7 +198,7 @@ export function createPaperLock(tracker,image){
       if(inliers.length<9)return null;
       // Compare to the current search seed. The detector may be several
       // frames behind while the print itself is still clearly visible.
-      const reference=seed===previous ? previous : h;
+      const reference=seed;
       for(const x of [-.5,.5])for(const y of [-.493,.493]){
         const z=estimate[6]*x+estimate[7]*y+1;
         const d=reference[6]*x+reference[7]*y+1;
@@ -194,7 +207,15 @@ export function createPaperLock(tracker,image){
       }
       return estimate;
     }
-    let locked=previous && locate(previous,8);
+    // Predict only where to search. Never display an unverified pose.
+    let locked=null;
+    if(previous && older && interval>5 && interval<110 && dt>0 && dt<110){
+      const ratio=Math.min(1.5,dt/interval);
+      const seed=previous.map((x,i)=>x+ratio*(x-older[i]));
+      const motion=Math.hypot(...seed.slice(0,6).map((x,i)=>x-previous[i]));
+      if(motion>4 && motion<width*.45)locked=locate(seed,10);
+    }
+    if(!locked && previous)locked=locate(previous,8);
     if(!locked && previous)locked=locate(previous,Math.min(32,2*Math.ceil(width*.022)));
     if(!locked && previous)locked=locate(previous,Math.min(81,3*Math.ceil(width*.044)));
     if(!locked && world){
@@ -232,7 +253,7 @@ export function createPaperLock(tracker,image){
     if(!locked){
       return null;
     }
-    previous=locked;
+
     const [a,b,c,d,f,g,m,n]=locked;
     // Reconstruct the depth axis from the same print fit as the two paper axes.
     // The recognition matrix may be stale or entirely absent during a tilt.
@@ -249,7 +270,18 @@ export function createPaperLock(tracker,image){
       previous=null;
       return null;
     }
-    normal.multiplyScalar(1/Math.sqrt(area));
+    // Suppress tilt noise amplified at the roof without delaying the paper.
+    normal.normalize();
+    if(previous && steady && dt>0 && dt<150){
+      const delta=steady.distanceTo(normal);
+      const tau=4+100/(1+(delta/.016)**4);
+      steady.lerp(normal,1-Math.exp(-dt/tau)).normalize();
+    }else steady=normal.clone();
+    normal.copy(steady).multiplyScalar(Math.sqrt(area));
+    older=previous;
+    previous=locked;
+    interval=dt;
+    lastTime=now;
     normal.toArray(e,8);
     return matrix;
   };

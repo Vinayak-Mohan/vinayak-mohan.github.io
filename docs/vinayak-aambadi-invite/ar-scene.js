@@ -1,5 +1,5 @@
 import {inscription} from './ar-inscription.js?v=temple5';
-import {mandapam} from './ar-mandapam.js?v=temple5';
+import {mandapam} from './ar-mandapam.js?v=birds7';
 
 import * as THREE from 'three';
 

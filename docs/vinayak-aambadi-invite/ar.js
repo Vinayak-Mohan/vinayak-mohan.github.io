@@ -1,6 +1,6 @@
-import {createPaperLock} from './ar-paper.js?v=centre9';
+import {createPaperLock} from './ar-paper.js?v=steady6';
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=temple5';
+import {createLetter} from './ar-scene.js?v=birds7';
 
 
 const video = document.querySelector('#camera');
@@ -51,15 +51,21 @@ function resize() {
     camera.near = .01;
     camera.far = 20;
     const distance = Math.max(2.85, 2.02 / aspect);
-    camera.position.set(0, -.77 * distance, .638 * distance);
-    camera.lookAt(0, 0, .43);
+    camera.position.set(0, -.818 * distance, .575 * distance);
+    camera.lookAt(0, 0, .32);
   }
   camera.updateProjectionMatrix();
 }
 
 const inverse=new THREE.Matrix4(), view=new THREE.Vector3();
 const printProjection=new THREE.Matrix4(),sensorProjection=new THREE.Matrix4();
+let pendingFrame=null;
 function draw(now) {
+  // Present camera pixels and their matching 3D pose in the same paint.
+  if(pendingFrame && tracker && anchor.visible){
+    backdrop.drawImage(pendingFrame,0,0);
+  }
+  pendingFrame=null;
   if(tracker && anchor.visible && now-lastMatch>holdMs)loseCard(now);
   if (anchor.visible) {
 
@@ -75,6 +81,7 @@ function draw(now) {
 }
 
 function stop() {
+  pendingFrame=null;
   generation++;
   lastMatch=0;
   paperLocked=false;
@@ -164,11 +171,17 @@ async function scan() {
     function follow(){
       if(token!==generation)return;
       const now=performance.now();
-      if(paperLocked || (candidate && now-observedAt<300)){
+      if(pendingFrame===capture){
+        if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(follow);
+        else requestAnimationFrame(follow);
+        return;
+      }
+      const recentLock=paperLocked || (lastMatch>0 && now-lastMatch<500);
+      if(recentLock || (candidate && now-observedAt<300)){
         pixels.drawImage(video,0,0);
-        const refined=refine(now-observedAt<300 ? candidate : null,centre,!paperLocked,capture);
+        const refined=refine(now-observedAt<300 ? candidate : null,centre,!recentLock,capture,now);
         if(refined){
-          backdrop.drawImage(capture,0,0);
+          pendingFrame=capture;
           anchor.matrix.copy(refined);
           anchor.matrixWorldNeedsUpdate=true;
           paperLocked=true;
