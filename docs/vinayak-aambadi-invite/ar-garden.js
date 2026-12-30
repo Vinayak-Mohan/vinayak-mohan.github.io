@@ -1,35 +1,67 @@
-import {growCanopy} from './ar-botany.js?v=pearls1';
 import * as T from 'three';
 
 const ease=(t,a,d)=>T.MathUtils.smoothstep(t,a,a+d);
 const {sin,cos,PI}=Math;
-const base=.247, lean=.96;
-// A soft footprint under the raised stems, confined to the paper.
-function shade(root,atlas){
-  const group=new T.Group();
-  root.add(group);
-  for(const side of [-1,1]){
-    const shadow=cutout(group,atlas,[143,665,355,534],.105,.43,.97,-4);
-    shadow.material.color.set(0x542109);
-    shadow.material.depthWrite=false;
-    shadow.position.set(side*.423,base,.001);
-    shadow.rotation.z=side>0?2.65:-2.65;
+const H=.64, base=.247, lean=.96;
+// Coordinates in the canopy's own plane. Both tips meet the side borders.
+const span=y=>1.10-.14*y;
+function canopy(root,art) {
+  const geometry=new T.PlaneGeometry(1,1,50,42);
+  const pos=geometry.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    const y=pos.getY(i)+.5,x=pos.getX(i)*span(y);
+    pos.setXYZ(i,x,(y-.01)*H,y*.022*sin(15*x));
   }
-  return t=>{
-    for(const mesh of group.children)mesh.material.opacity=.25*ease(t,1.5,1.6);
-  };
+  const time={value:0},angle={value:0};
+  for(const shadow of [true,false]){
+    const mat=new T.ShaderMaterial({
+      uniforms:{time,angle,art:{value:art},shadow:{value:shadow}},
+      transparent:true,side:T.DoubleSide,depthWrite:!shadow,
+      vertexShader:`
+        varying vec2 tex;
+        uniform bool shadow;
+        void main(){
+          tex=uv;
+          vec3 p=position;
+          if(shadow)p=vec3(p.x-.22*p.y,-.38*p.y,.002);
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+        }`,
+      fragmentShader:`
+        varying vec2 tex;
+        uniform sampler2D art;
+        uniform float time,angle;
+        uniform bool shadow;
+        void main(){
+          float h=tex.y;
+          float inner=1.-abs(tex.x*2.-1.);
+          float clock=.61*h+.39*inner+.023*sin(tex.x*29.+h*18.)+.019*cos(53.*tex.x-h*11.);
+          float front=smoothstep(1.15,5.65,time)*1.25-.07-clock;
+          float coverage=smoothstep(0.,.105,front);
+          vec4 col=shadow?texture2D(art,tex,3.6):texture2D(art,tex);
+          if(shadow){
+            gl_FragColor=vec4(.19,.065,.015,col.a*coverage*(.25-.21*h));
+          }else{
+            if(col.a*coverage<.015)discard;
+            float glint=pow(max(0.,cos(tex.x*10.+tex.y*3.-time*1.55+angle*3.)),32.);
+            col.rgb+=vec3(1.,.65,.23)*(.45*glint*smoothstep(.12,.55,col.g)+.54*(1.-smoothstep(.08,.18,front)));
+            gl_FragColor=vec4(col.rgb,col.a*coverage);
+            #include <colorspace_fragment>
+          }
+        }`
+    });
+    mat.forceSinglePass=true;
+    const mesh=new T.Mesh(geometry,mat);
+    mesh.position.y=base;
+    mesh.rotation.x=shadow?0:lean;
+    mesh.renderOrder=shadow?-4:1;
+    root.add(mesh);
+  }
+  return (t,a)=>{time.value=t;angle.value=a};
 }
+
 // Atlas regions share a single GPU texture. Pivots are the feet, bail or stem.
 function cutout(parent,atlas,[x,y,w,h],width,px=.5,py=.5,order=4){
-  const segments=width>.08 && width<.12 ? 8 : 1;
-  const geo=new T.PlaneGeometry(width,width*h/w,segments,segments);
-  // Give the enamel a convex face and retain the original attachment point.
-  const vertices=geo.attributes.position;
-  for(let i=0;i<vertices.count;i++){
-    const u=geo.attributes.uv.getX(i),v=1-geo.attributes.uv.getY(i);
-    const lift=sin(PI*u)*sin(PI*v)-sin(PI*px)*sin(PI*py);
-    if(segments>1)vertices.setZ(i,width*.13*lift);
-  }
+  const geo=new T.PlaneGeometry(width,width*h/w);
   geo.translate(width*(.5-px),width*h/w*(py-.5),0);
   const uv=geo.attributes.uv;
   for(let i=0;i<uv.count;i++)uv.setXY(i,(x+w*uv.getX(i))/1280,1-(y+h*(1-uv.getY(i)))/1280);
@@ -46,9 +78,9 @@ function jewels(stage,atlas){
   stage.add(pivot);
   pivot.position.set(0,.53,.019);
   const charm=cutout(pivot,atlas,[780,79,320,488],.091,.5,.083);
-  const chain=new T.InstancedMesh(new T.TorusGeometry(.005,.0018,5,12),new T.MeshBasicMaterial({color:0xe8ab43}),20);
+  const chain=new T.InstancedMesh(new T.TorusGeometry(.005,.0018,5,12),new T.MeshBasicMaterial({color:0xe8ab43}),38);
   const pose=new T.Object3D();
-  for(let i=0;i<20;i++){
+  for(let i=0;i<38;i++){
     pose.position.set(0,-i*.008,0);
     pose.scale.set(i%2?.45:1,1.37,1);
     pose.updateMatrix();chain.setMatrixAt(i,pose.matrix);
@@ -89,7 +121,7 @@ function jewels(stage,atlas){
     garland.instanceMatrix.needsUpdate=true;
     for(const {s,bird,buds} of side){
       const k=ease(t,3.58+s*.17,1.14), hop=1-k;
-      bird.position.set(s*(.253+.097*hop),.386+.084*hop+.035*sin(PI*k),.022+.047*hop);
+      bird.position.set(s*(.253+.097*hop),.383+.084*hop+.035*sin(PI*k),.022+.047*hop);
       bird.scale.set(-s*k,k,k);
       bird.rotation.z=s*(.19*hop+.042*sin(t*2.15+s)+.112*Math.pow(Math.max(0,sin(t*1.5+s)),14));
       for(const {slot,f,i,red} of buds){
@@ -105,17 +137,25 @@ function jewels(stage,atlas){
   };
 }
 
-export function makeGarden(root,botany,atlas){
-  botany.colorSpace=atlas.colorSpace=T.SRGBColorSpace;
-  botany.anisotropy=atlas.anisotropy=4;
-  const shadows=shade(root,atlas);
+export function makeGarden(root,arch,atlas){
+  arch.colorSpace=atlas.colorSpace=T.SRGBColorSpace;
+  arch.anisotropy=atlas.anisotropy=4;
+  const grow=canopy(root,arch);
   const stage=new T.Group();
   stage.position.y=base;stage.rotation.x=lean;
   root.add(stage);
-  const grow=growCanopy(root,stage,botany);
   const necklace=jewels(stage,atlas);
   const updates=[];
   for(const s of [-1,1]){
+    {
+      const sprig=cutout(root,atlas,[143,665,355,534],.112,.43,.97);
+      sprig.position.set(.421*s,base,.004);
+      updates.push(t=>{
+        const f=ease(t,1.9,1.45);
+        sprig.scale.set(-s*f,f,f);
+        sprig.rotation.set(1.58*f+.035*sin(t+s),0,s*(.24+.032*cos(t*1.4+s)));
+      });
+    }
     for(let i=0;i<6;i++){
       const bloom=cutout(root,atlas,[746,740,379,366],.019+.012*(.5+.5*sin(i*2+s)));
       const shade=new T.Mesh(bloom.geometry,new T.MeshBasicMaterial({map:atlas,color:0x502600,transparent:true,depthWrite:false}));
@@ -124,7 +164,7 @@ export function makeGarden(root,botany,atlas){
         const dt=t-5.4-i*1.21-s*.37;
         const a=(Math.max(0,dt)%9)/9;
         const f=Math.min(1,a*2.05),u=1-f;
-        const z=.004+.41*u;
+        const z=.004+.46*u;
         const x=s*(.304+.068*sin(i*7+s)+.052*u*sin(f*8+i));
         const y=.36-f*(.39+.28*cos(i*2.4))+.03*u*sin(f*11);
         const k=ease(a,0,.072)*(1-ease(a,.85,.15));
@@ -136,16 +176,9 @@ export function makeGarden(root,botany,atlas){
       });
     }
   }
-  return time=>{
-    grow(time);
-    shadows(time);
+  return (time,angle)=>{
+    grow(time,angle);
     necklace(time);
     for(const update of updates)update(time);
   };
 }
-
-
-
-
-
-

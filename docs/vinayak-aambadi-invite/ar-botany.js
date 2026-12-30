@@ -1,119 +1,9 @@
-import {jewellery} from './ar-jewellery.js?v=pearls1';
+import {petal} from './ar-lotus.js?v=bloom3';
 import * as T from 'three';
 
 const {sin,cos,PI}=Math;
 const point=(x,y,z)=>new T.Vector3(x,y,z);
 
-// Build the stems once in card units. A ring's start time controls when
-// its radius opens, including where the smaller branches join the trunk.
-function branches(stage,time,ornaments){
-  const positions=[],normals=[],birth=[],indices=[];
-  function twig(points,start,duration,radius){
-    const curve=new T.CatmullRomCurve3(points);
-    const segments=points.length*5;
-    const frames=curve.computeFrenetFrames(segments,false);
-    const sides=8;
-    for(let i=0;i<=segments;i++){
-      const f=i/segments;
-      const center=curve.getPointAt(f);
-      const width=radius*(1-.69*f);
-      const offset=positions.length/3;
-      for(let j=0;j<sides;j++){
-        const theta=2*PI*j/sides;
-        const normal=frames.normals[i].clone().multiplyScalar(cos(theta))
-          .addScaledVector(frames.binormals[i],sin(theta));
-        positions.push(...center.toArray());
-        normals.push(...normal.toArray());
-        birth.push(start+duration*f,width);
-        if(i){
-          const a=offset+j,b=offset+(j+1)%sides;
-          indices.push(a-sides,b-sides,a,b-sides,b,a);
-        }
-      }
-    }
-    return curve;
-  }
-  for(const sign of [-1,1]){
-    const start=1.32+.09*sign;
-    const trunk=twig([
-      [.423,0,0],[.422,.084,.038],[.38,.16,.065],[.403,.28,.014],
-      [.365,.405,-.052],[.342,.49,-.045],[.256,.533,.026],
-      [.171,.557,.076],[.091,.611,.015],[0,.59,0]
-    ].map(([x,y,z])=>point(x*sign,y,z)),start,3.22,.0105);
-    // Position the bird's perch and the garland suspension on the same branch.
-    const forks=[
-      [.09, [.46,.152,.091],[.505,.178,.115]],
-      [.17, [.328,.156,.104],[.298,.21,.125]],
-      [.25, [.49,.231,-.025],[.503,.296,-.068]],
-      [.32, [.325,.335,.024],[.253,.383,.022],[.212,.413,.036],[.145,.426,.009]],
-      [.40, [.443,.385,.028],[.484,.411,.072]],
-      [.49, [.423,.515,-.103],[.444,.545,-.124]],
-      [.59, [.248,.487,.100],[.192,.48,.129]],
-      [.68, [.226,.617,-.052],[.184,.649,-.079]],
-      [.78, [.076,.567,.051],[.048,.542,.033],[.022,.542,.026],[0,.53,.019]],
-      [.87, [.061,.641,.058],[.028,.642,.084]]
-    ];
-    for(let i=0;i<forks.length;i++){
-      const [at,...points]=forks[i];
-      const when=start+at*3.22;
-
-      const stem=twig([trunk.getPointAt(at),...points.map(([x,y,z])=>point(sign*x,y,z))],when,i===3 ? .49 : .87,i===3 || i===8 ? .005 : .0037);
-      if(i===8)continue;
-      for(let j=0;j<3;j++){
-        const f=.22+j*.35;
-        const turn=(j%2?1:-1)*sign;
-        const size=.069+.018*cos(i*9+j);
-        ornaments.add((i+j)%7===0?2:(i+j)%2,stem.getPointAt(f),size,when+f*.88,
-          .66*sin(i*4+j),.83*cos(i+j*3),turn*(.65+.61*sin(i*3+j))-.43*sign);
-      }
-      if(i!==3 && i!==7 && i!==8){
-        ornaments.add(i%3===0?3:4,stem.getPointAt(.79),i%3===0?.061:.048,when+.87,.42*sin(i),sign*.44,.8*i);
-        ornaments.add(5,stem.getPointAt(.56),.055,when+.57,-.45,sign*.43,sign*.82);
-      }
-    }
-    for(let i=0;i<22;i++){
-      const f=.043+i*.041;
-      const turn=i%2?1:-1;
-      ornaments.add(i%9===1?2:i%2,trunk.getPointAt(f),.097+.018*sin(i*5),start+f*3.22,
-        .77*sin(i*8),.53*cos(i*3),sign*(f*1.27+turn*1.02));
-    }
-    for(const f of [.16,.38,.59,.78,.93]){
-      const center=trunk.getPointAt(f);
-      center.z+=.024;
-      ornaments.add(f===.38||f===.78?3:4,center,.067,start+f*3.22+.4,-.29,sign*.21,f*9);
-    }
-  }
-  const geometry=new T.BufferGeometry();
-  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
-  geometry.setAttribute('growth',new T.Float32BufferAttribute(birth,2));
-  geometry.setIndex(indices);
-  const metal=new T.ShaderMaterial({
-    uniforms:{time},side:T.DoubleSide,
-    vertexShader:`
-      uniform float time;
-      attribute vec2 growth;
-      varying vec3 n;
-      void main(){
-        vec3 p=position+normal*growth.y*smoothstep(growth.x,growth.x+.3,time);
-        n=normalMatrix*normal;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-      }`,
-    fragmentShader:`
-      varying vec3 n;
-      void main(){
-        vec3 N=normalize(n);
-        float diffuse=.5+.5*dot(N,normalize(vec3(-.5,.8,.3)));
-        float shine=pow(abs(dot(N,normalize(vec3(-.32,.53,.79)))),14.);
-        vec3 gold=mix(vec3(.17,.037,.006),vec3(.97,.49,.085),diffuse);
-        gl_FragColor=vec4(gold+vec3(1.,.86,.53)*shine,1.);
-        #include <colorspace_fragment>
-      }`
-  });
-  stage.add(new T.Mesh(geometry,metal));
-}
-
-// Isolated regions of garden-botany, with the anchor at the actual stem.
 const tiles=[
   [84,6,280,410,.49,.97],[515,7,228,408,.57,.98],[900,6,293,409,.39,.98],
   [17,421,397,390,.5,.5],[434,420,386,389,.5,.5],[904,417,299,394,.46,.98],
@@ -177,56 +67,107 @@ function foliage(parent,atlas,time){
   return {add,build};
 }
 
-function border(root,atlas,time){
-  const frame=foliage(root,atlas,time);
-  for(const s of [-1,1]){
-    for(const end of [-1,1]){
-      const x=.426*s,y=.422*end;
-      const at=end>0?1.6:3.94;
-      frame.add(6,point(x,y,.019),.086,at,-.18*end,0,end>0?PI:0);
-      for(const axis of [0,1]){
-        const turn=axis?s*PI/2:end>0?PI:0;
-        for(let i=0;i<3;i++){
-          const distance=.039+.033*i;
-          frame.add(i===1?0:2,point(x-s*axis*distance,y-end*(1-axis)*distance,.012),
-            .063,at+.08*i,.19*s,.21*end,turn+(i%2?-.48:.48)*s*end);
-        }
-        frame.add(4,point(x-s*axis*.111,y-end*(1-axis)*.111,.021),.037,at+.33,.12,.24,s);
+// Each lotus sits just inside the printed corner. The outer petals relax
+// first, followed by the two shorter rings around the saffron centre.
+function cornerLotuses(root,time){
+  const petals=petal();
+  const rings=[10,8,6];
+  const count=4*rings.reduce((sum,n)=>sum+n,0);
+  const details=[];
+  const material=new T.ShaderMaterial({
+    uniforms:{time},side:T.DoubleSide,
+    vertexShader:`
+      uniform float time;
+      attribute vec3 detail;
+      varying vec2 tex;
+      varying float light,layer;
+      void main(){
+        tex=uv;
+        layer=detail.x;
+        float age=time-detail.y;
+        float size=smoothstep(0.,.85,age);
+        float open=smoothstep(.17,1.75,age);
+        float pitch=mix(1.21,.06+.21*layer,open)+.023*sin(time*1.5+detail.z)*open;
+        float c=cos(pitch),s=sin(pitch);
+        mat2 fold=mat2(c,s,-s,c);
+        vec3 p=position;
+        p.yz=fold*p.yz;
+        p.y+=.13;
+        p.z+=layer*.095;
+        vec3 n=normal;
+        n.yz=fold*n.yz;
+        n=normalize(normalMatrix*mat3(instanceMatrix)*n);
+        light=.82+.19*dot(n,normalize(vec3(-.35,.6,.75)));
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p*size,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 tex;
+      varying float light,layer;
+      void main(){
+        float x=abs(tex.x*2.-1.);
+        float edge=(1.-x)*sin(tex.y*3.14159);
+        float vein=.02*sin(27.*x+4.*tex.y);
+        vec3 cream=vec3(1.,.94,.78);
+        vec3 blush=mix(vec3(.63,.19,.23),cream,smoothstep(.04,.78,tex.y));
+        blush=mix(blush,vec3(.97,.49,.42),.42*pow(tex.y,4.));
+        vec3 color=mix(blush,vec3(.93,.63,.21),1.-smoothstep(.0,.09,edge));
+        gl_FragColor=vec4(color*(light+vein+.035*layer),1.);
+      }`
+  });
+  const blooms=new T.InstancedMesh(petals,material,count);
+  const pose=new T.Object3D();
+  let index=0;
+  for(const side of [-1,1])for(const end of [-1,1]){
+    const start=end>0?1.74:3.6;
+    pose.position.set(.42*side,.416*end,.006);
+    rings.forEach((number,row)=>{
+      for(let j=0;j<number;j++){
+        const angle=2*PI*j/number+row*.39+.16*side;
+        const radius=(end>0?.041:.057)*(1-.19*row)*(1+.045*sin(3*angle));
+        pose.rotation.z=angle;
+        pose.scale.set(radius*1.23,radius,radius);
+        pose.updateMatrix();
+        blooms.setMatrixAt(index++,pose.matrix);
+        details.push(row,start+.19*row+.1*sin(angle+side),angle);
       }
-    }
-    for(let i=0;i<5;i++){
-      const y=.154-i*.098;
-      const start=2.3+i*.34;
-      frame.add(i===2?6:7,point(.43*s,y,.009),i===2?.059:.032,start,0,0,s*PI/2);
-      for(const direction of [-1,1]){
-        frame.add(i%2?2:0,point(.43*s,y+.012*direction,.006),.042,start+.11,
-          .34*direction,.18*s,(direction===1?0:PI)+.44*s);
-      }
-    }
-    for(let i=1;i<=4;i++){
-      const top=.07*i*s;
-      frame.add(7,point(top,.424,.009),.024,1.35+.11*i,0,0,0);
-      frame.add(2,point(top,.422,.005),.055,1.42+.11*i,.15,0,-s*1.5);
-      const x=i*.071*s;
-      frame.add(i===2?4:7,point(x,-.424,.012),i===2?.041:.029,4.35-.13*i,0,0,.4*i);
-      frame.add(2,point(x,-.429,.007),.051,4.24-.13*i,.12,0,s*1.45);
-    }
+    });
   }
-  frame.add(6,point(0,.424,.015),.066,1.22,.06,0,PI);
-  frame.add(6,point(0,-.424,.019),.079,4.41,-.18,0,0);
-  jewellery(root,frame,time);
-  frame.build();
+  petals.setAttribute('detail',new T.InstancedBufferAttribute(new Float32Array(details),3));
+  root.add(blooms);
 }
 
-export function growCanopy(root,stage,atlas){
+function border(root,atlas,time){
+  const frame=foliage(root,atlas,time);
+  cornerLotuses(root,time);
+  for(const side of [-1,1])for(const end of [-1,1]){
+    const start=end>0?1.66:3.58;
+    const x=.42*side,y=.416*end;
+    // Long sprays follow the side margins. A shorter one turns the corner.
+    for(const alongSide of [true,false]){
+      const direction=alongSide?(end>0?PI:0):side*PI/2;
+      const steps=alongSide?5:3;
+      for(let i=0;i<steps;i++){
+        const turn=(i%2?1:-1)*side*end;
+        const d=.018+.032*i;
+        const stem=point(x-(alongSide?0:d*side),y-(alongSide?d*end:0),.007);
+        const when=start+.13*i;
+        const roll=direction+.39*turn;
+        frame.add(i===steps-1?5:i%2,stem,.085-.006*i,when,.36*cos(roll),.36*sin(roll),roll);
+        if(i===1||i===3){
+          const bud=stem.clone();
+          bud.z=.026;
+          frame.add(4,bud,.037,when+.45,.2,-.22*side,i);
+        }
+      }
+    }
+    frame.add(3,point(x,y,.028),end>0?.021:.03,start+.73,0,0,side);
+  }
+  frame.build();
+}
+export function createBorder(root,atlas){
+  atlas.colorSpace=T.SRGBColorSpace;
+  atlas.anisotropy=4;
   const time={value:0};
-  const canopy=foliage(stage,atlas,time);
-  branches(stage,time,canopy);
-  canopy.build();
   border(root,atlas,time);
   return seconds=>{time.value=seconds};
 }
-
-
-
-

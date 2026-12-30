@@ -1,4 +1,5 @@
-import {makeGarden} from './ar-garden.js?v=pearls1';
+import {createBorder} from './ar-botany.js?v=illustrated4';
+import {makeGarden} from './ar-garden.js?v=illustrated4';
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;
@@ -122,7 +123,9 @@ function gilding(parent,ink) {
         float light=clamp(.17+.5*grain+.42*bevel+.74*sweep,0.,1.);
         vec3 gold=mix(vec3(.46,.18,.034),vec3(1.,.737,.24),light);
         gold=mix(gold,vec3(1.,.975,.764),max(hot,smoothstep(.81,1.,light)));
-        float fill=frame?mix(.08,.46,line)+.53*hot:.98;
+        float shimmer=1.-smoothstep(.0,.095,abs(around-mod(time*.21,1.72)+.14));
+        float fill=frame?mix(.15,.61,line)+.58*hot+.68*shimmer:.98;
+        if(frame) gold=mix(gold,vec3(1.,.86,.5),.72*shimmer);
         if(!frame&&!emblem) fill=.18+.75*max(sweep,hot)+.72*abs(bevel);
 
         float amount=reveal*fill;
@@ -165,9 +168,10 @@ function gilding(parent,ink) {
 
 export async function createLetter(parent) {
   const loader=new THREE.TextureLoader();
-  const [ink,botany,atlas]=await Promise.all(['letter-ink.png','garden-botany.webp','garden-jewels.webp'].map(name=>loader.loadAsync('assets/'+name)));
+  const [ink,arch,botany,atlas]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-botany.webp','garden-jewels.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
-  const garden=makeGarden(parent,botany,atlas);
+  const garden=makeGarden(parent,arch,atlas);
+  const border=createBorder(parent,botany);
   return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){
     // Only upload when the matched camera pose changes. Keep the frame on device.
     if(frame && foil.cameraInk.value===ink){
@@ -184,7 +188,9 @@ export async function createLetter(parent) {
     foil.preview.value=preview;
     foil.angle.value=angle;
     garden(t,angle);
+    border(t);
   }};
 }
+
 
 

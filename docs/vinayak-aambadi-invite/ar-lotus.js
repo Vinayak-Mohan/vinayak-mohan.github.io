@@ -4,7 +4,7 @@ const smooth=(t,a,b)=>T.MathUtils.smootherstep(t,a,b);
 
 // A petal cups along its spine, then curls back at the lip. Each ring
 // hinges at its base, independently of the two neighbouring rings.
-function petal(){
+export function petal(){
   const g=new T.PlaneGeometry(1,1,14,20);
   const {position:p,uv}=g.attributes;
   for(let i=0;i<p.count;i++){
@@ -154,6 +154,7 @@ export function makeLotuses(parent,relief){
     pearls.instanceMatrix.needsUpdate=true;
   };
 }
+
 
 
 
