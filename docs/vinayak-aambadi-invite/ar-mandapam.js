@@ -3,7 +3,7 @@ import {foliage} from './ar-flora.js?v=temple3';
 import {traceSurface} from './ar-trace.js?v=relief5';
 const {sin,cos,PI}=Math;
 const V=(...v)=>new T.Vector3(...v),tau=2*PI;
-const X=.406,Y=.396,H=.696;
+const X=.406,Y=.396,H=.535;
 const smooth=(t,a,b)=>T.MathUtils.smootherstep(t,a,b);
 
 // Pixel coordinates refer to the two full-resolution artwork sheets.
@@ -180,9 +180,9 @@ function structure(root,metal,flowers,time,cut){
   const tier=(w,d,h,z,rect,top)=>mesh(altar,casket(metal,w,d,h,rect,top),gold,0,0,z);
   tier(.312,.205,.033,.019,[942,743,751,86],[1040,720,516,23]);
   tier(.284,.187,.039,.054,[989,635,652,84],[1036,611,555,12]);
-  tier(.252,.164,.013,.078,[1049,602,526,24],[1138,425,356,128]);
-  const lip=casket(metal,.255,.022,.022,[1092,581,461,18],[1123,561,387,17]);
-  const sideRail=casket(metal,.023,.145,.022,[1092,581,461,18],[1084,441,24,40]);
+  tier(.252,.164,.009,.074,[1049,602,526,24],[1138,425,356,128]);
+  const lip=casket(metal,.255,.022,.032,[1092,581,461,18],[1123,561,387,17]);
+  const sideRail=casket(metal,.023,.145,.032,[1092,581,461,18],[1084,441,24,40]);
   for(const s of [-1,1]){
     mesh(altar,lip,litMetal,0,.075*s,.092);
     mesh(altar,sideRail,litMetal,s*.116,0,.092);
@@ -198,9 +198,9 @@ function fire(root,time){
   // Camera-facing tongues share a base with the logs or wick. Shape and
   // luminance evolve continuously at separate frequencies for each flame.
   const rows=[
-    [-.034,-.344,.086,.092,.069,6.12],
-    [ .035,-.352,.086,.087,.066,6.21],
-    [ .002,-.372,.089,.108,.088,6.04]
+    [-.034,-.333,.070,.092,.083,6.12],
+    [ .035,-.345,.071,.087,.082,6.21],
+    [ .002,-.358,.070,.108,.108,6.04]
   ];
   for(const x of [-.292,.292])for(const s of [-1,1])rows.push([x+s*.034,-.328,.14,.023,.059,5.51+x*.59+s*.05]);
   const g=new T.PlaneGeometry(1,1);
@@ -217,7 +217,8 @@ function fire(root,time){
         float scale=length(modelViewMatrix[0].xyz);
         vec3 up=normalize(modelViewMatrix[2].xyz);
         vec3 vertical=normalize(up+vec3(0.,.42,0.));
-        vec3 right=normalize(vec3(vertical.y,-vertical.x,.0001));
+        // Keep the lower edge in the hearth plane even at grazing angles.
+        vec3 right=normalize(cross(up,vec3(0.,0.,1.))+vec3(.00001,0.,0.));
         p.xyz+=scale*f*(right*position.x*flame.x*1.65+vertical*uv.y*flame.y*1.27);
         gl_Position=projectionMatrix*p;
       }`,
@@ -267,8 +268,10 @@ function fire(root,time){
         vec3 color=mix(vec3(1.,.27,.018),vec3(1.,.68,.065),smoothstep(.02,.34,heat));
         color=mix(color,vec3(1.,.99,.83),smoothstep(.29,.74,heat));
         float opacity=smoothstep(-.055,.33,heat);
+        // Fade into the logs at uneven heights instead of a horizontal seam.
+        float root=seed>6.?smoothstep(.13,.38,y+.12*noise(vec2(p.x*12.,seed*21.))):smoothstep(0.,.045,y);
         float edge=(1.-smoothstep(.65,.82,abs(p.x)))*(1.-smoothstep(1.,1.24,y));
-        gl_FragColor=vec4(color,min(1.,opacity+halo)*edge*smoothstep(0.,.045,y));
+        gl_FragColor=vec4(color,min(1.,opacity+halo)*edge*root);
       }`});
   m.forceSinglePass=true;
   const mesh=new T.InstancedMesh(g,m,rows.length);
@@ -310,14 +313,14 @@ function pendant(root,map){
   charm.rotation.x=PI/2-.42;
   // Both strands meet the pendant's eyelet. Keep the two upper ends
   // fixed in the rear beam as the necklace unfolds.
-  const drop=.137;
+  const drop=.109;
   const gold=new T.MeshBasicMaterial({color:0xf4b647});
   const ring=new T.Mesh(new T.TorusGeometry(.011,.003,8,24),gold);
   ring.rotation.x=PI/2;
   const jewel=new T.Group();
   jewel.add(ring,charm);
   charm.position.z=-.011;
-  const links=25;
+  const links=23;
   const chain=new T.InstancedMesh(new T.TorusGeometry(.0048,.00165,6,12),gold,links*2);
   const pose=new T.Object3D();
   const strand=new T.Group();
@@ -436,7 +439,7 @@ export function mandapam(root,atlas,metal,festoon,flowers){
   return (t,view)=>{
     time.value=t;
     // Open the sightline for overhead scans, without altering the card pose.
-    cut.value=smooth(view.z,.605,.696);
+    cut.value=smooth(view.z,.335,.455);
     assemble(t);reveal(t);perch(t);
   };
 }
@@ -463,7 +466,7 @@ function shower(root,time){
         float drift=sin(f*3.14159);
         vec3 base=vec3(side*mix(.36,.224+b*.103,f)+drift*.06*sin(i+7.*f),
           mix(.33-a*.54,.34-a*.7,f)+drift*.064*cos(5.*f+i),
-          .009+(.69-.11*b)*(1.-f));
+          .009+(${H}-.09*b)*(1.-f));
         vec3 p=vec3(position.xy,.49*position.x*position.x+.25*position.y);
         float theta=drift*(i+f*4.);
         p.yz=mat2(cos(theta),sin(theta),-sin(theta),cos(theta))*p.yz;

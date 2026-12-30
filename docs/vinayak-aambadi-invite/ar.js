@@ -1,6 +1,6 @@
-import {createPaperLock} from './ar-paper.js?v=flame9';
+import {createPaperLock} from './ar-paper.js?v=hand10';
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=flame9';
+import {createLetter} from './ar-scene.js?v=hand10';
 
 
 const video = document.querySelector('#camera');
@@ -52,7 +52,7 @@ function resize() {
     camera.far = 20;
     const distance = Math.max(2.85, 2.02 / aspect);
     camera.position.set(0, -.818 * distance, .575 * distance);
-    camera.lookAt(0, 0, .32);
+    camera.lookAt(0, 0, .26);
   }
   camera.updateProjectionMatrix();
 }
