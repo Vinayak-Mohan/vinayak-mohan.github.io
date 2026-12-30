@@ -1,6 +1,6 @@
 import {inscription} from './ar-inscription.js?v=arch15';
-import {createBorder} from './ar-botany.js?v=arch15';
-import {makeGarden} from './ar-garden.js?v=relief5';
+import {createBorder} from './ar-botany.js?v=arch17';
+import {makeGarden} from './ar-garden.js?v=arch16';
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;
@@ -224,10 +224,3 @@ export async function createLetter(parent) {
     lift(t);
   }};
 }
-
-
-
-
-
-
-

@@ -100,17 +100,33 @@ function cutout(parent,atlas,[x,y,w,h],width,px=.5,py=.5,order=4){
 function jewels(stage,atlas){
   const pivot=new T.Group();
   stage.add(pivot);
-  pivot.position.set(0,.53,-.014);
-  const charm=cutout(pivot,atlas,[780,79,320,488],.091,.5,.083);
-  const chain=new T.InstancedMesh(new T.TorusGeometry(.005,.0018,5,12),new T.MeshBasicMaterial({color:0xe8ab43}),38);
-  const pose=new T.Object3D();
-  for(let i=0;i<38;i++){
-    pose.position.set(0,-i*.008,0);
-    pose.scale.set(i%2?.45:1,1.37,1);
-    pose.updateMatrix();chain.setMatrixAt(i,pose.matrix);
-  }
+  // The eyelet is at (961,123) in the original jewellery atlas.
+  const charm=cutout(pivot,atlas,[780,79,320,488],.091,181/320,44/488);
+  const gold=new T.MeshBasicMaterial({color:0xefb34b});
+  const bail=new T.Mesh(new T.TorusGeometry(.008,.0022,8,24),gold);
+  bail.position.set(0,.006,.003);
+  bail.rotation.y=.48;
+  pivot.add(bail);
+  const links=14;
+  const chain=new T.InstancedMesh(new T.TorusGeometry(.0046,.00165,6,12),gold,links*2);
+  chain.instanceMatrix.setUsage(T.DynamicDrawUsage);
   chain.frustumCulled=false;
-  pivot.add(chain);
+  stage.add(chain);
+  const pose=new T.Object3D(),up=new T.Vector3(0,1,0);
+  const left=new T.Vector3(),right=new T.Vector3(),end=new T.Vector3(),dir=new T.Vector3();
+  function strand(top,s,k){
+    end.set(.004*s,.011,.003).applyMatrix4(pivot.matrix);
+    dir.subVectors(end,top);
+    const step=dir.length()/(links-1);
+    pose.quaternion.setFromUnitVectors(up,dir.normalize());
+    pose.scale.set(k,step/.0067,k);
+    for(let j=0;j<links;j++){
+      pose.position.lerpVectors(top,end,j/(links-1));
+      pose.rotateY(j%2?1.15:-1.15);
+      pose.updateMatrix();
+      chain.setMatrixAt((s<0?0:links)+j,pose.matrix);
+    }
+  }
   const side=[];
   // Share the jasmine mesh across both swags.
   const bud=cutout(stage,atlas,[746,740,379,366],1);
@@ -134,13 +150,6 @@ function jewels(stage,atlas){
   }
   return t=>{
     const age=Math.max(0,t-5.6);
-    pivot.rotation.z=.117*sin(age*4.4)*Math.exp(-age*.83)+.014*sin(age*1.63);
-    const drop=ease(t,5.6,1.65);
-    pivot.visible=drop>0;
-    chain.count=Math.ceil(20*drop);
-    charm.position.y=-.157*drop;
-    charm.scale.setScalar(ease(t,5.6,.76));
-    charm.rotation.y=.22*sin(age*2.7)*Math.exp(-age*.3)+.07*sin(t);
     charm.material.color.setScalar(1+.28*Math.pow(Math.max(0,cos(t*2.1)),12));
     garland.instanceMatrix.needsUpdate=true;
     for(const {s,bird,buds} of side){
@@ -152,11 +161,25 @@ function jewels(stage,atlas){
         const g=ease(t,4.5+f*.98+s*.09,.45);
         const bend=4*f*(1-f);
         pose.position.set(s*.212*(1-f),.413+.123*f-bend*(.114+.006*sin(t*2+s)*Math.exp(-age*.5)),.03-.044*f+bend*(.062+.008*sin(t*1.65+s))+(red?.009:.002*sin(i*5)));
+        if(i===19)(s<0?left:right).copy(pose.position);
         pose.rotation.z=i*2.4+.08*sin(t*2+i);
         pose.scale.setScalar(g*(red?.046:.035+.004*sin(i*7)));
         pose.updateMatrix();
         garland.setMatrixAt(slot,pose.matrix);
       }
+    }
+    // Pin both ends to the animated blossoms, even during the reveal.
+    const drop=ease(t,5.6,1.28);
+    chain.visible=pivot.visible=drop>0;
+    if(drop>0){
+      const k=ease(t,5.6,.52);
+      pivot.position.set(.008*sin(age*4.2)*Math.exp(-age*1.22),.437-.094*drop,.047+.012*drop);
+      pivot.rotation.set(0,.095*sin(age*2.4)*Math.exp(-age*.68),-.05*sin(age*4.2)*Math.exp(-age*1.22));
+      pivot.scale.setScalar(k);
+      pivot.updateMatrix();
+      strand(left,-1,k);
+      strand(right,1,k);
+      chain.instanceMatrix.needsUpdate=true;
     }
   };
 }
