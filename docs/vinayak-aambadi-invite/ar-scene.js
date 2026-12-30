@@ -1,5 +1,5 @@
-import {inscription} from './ar-inscription.js?v=temple5';
-import {mandapam} from './ar-mandapam.js?v=hand10';
+import {inscription} from './ar-inscription.js?v=blessing13';
+import {mandapam} from './ar-mandapam.js?v=blessing13';
 
 import * as THREE from 'three';
 
@@ -180,6 +180,17 @@ function gilding(parent,ink) {
             color=mix(color,paper,mask/max(alpha,.00001));
           }
         }
+        // The pendant reflection reaches the paper, spreading across the ink.
+        vec2 ray=p-vec2(0.,.29);
+        float radius=length(ray);
+        float wave=radius-(time-8.03)*.353;
+        float wash=exp(-wave*wave*280.)*.26+exp(-wave*wave*8000.)*.44;
+        color=mix(color,vec3(1.,.76,.27),wash*(1.-smoothstep(.33,.49,radius)));
+        if(abs(p.x)<.26 && abs(p.y-.067)<.085){
+          float lifted=smoothstep(9.1,11.95,time);
+          float shade=texture2D(ink,vUv+vec2(-.004,.006),2.).a;
+          color=mix(color,vec3(.26,.057,.01),shade*.32*(1.-lifted));
+        }
         gl_FragColor=vec4(color,alpha);
       }`
   });
@@ -203,7 +214,7 @@ export async function createLetter(parent) {
   const ceremony=mandapam(parent,atlas,metal,festoon,flowers);
   
   await Promise.race([fonts,new Promise(resolve=>setTimeout(resolve,1200))]);
-  const lift=inscription(parent);
+  const lift=inscription(parent,foil);
   return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){
     // Only upload when the matched camera pose changes. Keep the frame on device.
     if(frame && foil.cameraInk.value===ink){

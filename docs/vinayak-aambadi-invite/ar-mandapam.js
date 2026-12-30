@@ -4,6 +4,8 @@ import {traceSurface} from './ar-trace.js?v=relief5';
 const {sin,cos,PI}=Math;
 const V=(...v)=>new T.Vector3(...v),tau=2*PI;
 const X=.406,Y=.396,H=.535;
+const hearthScale=.78;
+const hearthY=-.374;
 const smooth=(t,a,b)=>T.MathUtils.smootherstep(t,a,b);
 
 // Pixel coordinates refer to the two full-resolution artwork sheets.
@@ -175,7 +177,8 @@ function structure(root,metal,flowers,time,cut){
     const stand=group(s*.292,-.318,0,4.61+s*.13,5.54+s*.13);
     mesh(stand,lamp,gold);
   }
-  const altar=group(0,-.333,0,4.67,5.96);
+  const altar=group(0,hearthY,0,4.67,5.96);
+  updates.push(()=>altar.scale.multiplyScalar(hearthScale));
   const litMetal=finish(metal,time,cut,false,true);
   const tier=(w,d,h,z,rect,top)=>mesh(altar,casket(metal,w,d,h,rect,top),gold,0,0,z);
   tier(.312,.205,.033,.019,[942,743,751,86],[1040,720,516,23]);
@@ -202,6 +205,10 @@ function fire(root,time){
     [ .035,-.345,.071,.087,.082,6.21],
     [ .002,-.358,.070,.108,.108,6.04]
   ];
+  for(const row of rows){
+    row[1]=hearthY+(row[1]+.333)*hearthScale;
+    for(const i of [0,2,3,4])row[i]*=hearthScale;
+  }
   for(const x of [-.292,.292])for(const s of [-1,1])rows.push([x+s*.034,-.328,.14,.023,.059,5.51+x*.59+s*.05]);
   const g=new T.PlaneGeometry(1,1);
   const m=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{time},
@@ -289,7 +296,7 @@ function fire(root,time){
         float i=position.z;
         float u=fract(time*(.62+.25*abs(position.x))+i*.618);
         a=smoothstep(6.2,6.8,time)*sin(u*3.14159)*smoothstep(.12,.8,sin(i*51.+floor(time*(.62+.25*abs(position.x))+i*.618)*43.));
-        vec3 p=vec3(position.x*(.033+.045*u)+.009*sin(i+u*10.),-.34+.038*position.y,.118+.129*u);
+        vec3 p=vec3(position.x*(.033+.045*u)+.009*sin(i+u*10.),${hearthY}-.007+.029*position.y,.092+.103*u);
         if(i>=26.){
           float q=fract(time*.115+i*.637);
           p=vec3(.46*position.x+.032*sin(time+i),.29*position.y,.19+.8*q);
@@ -319,6 +326,28 @@ function pendant(root,map){
   ring.rotation.x=PI/2;
   const jewel=new T.Group();
   jewel.add(ring,charm);
+  const reflection=new T.Mesh(new T.PlaneGeometry(.23,.23),new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    uniforms:{pulse:{value:0}},
+    vertexShader:`
+      varying vec2 p;
+      void main(){
+        p=uv-.5;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      uniform float pulse;
+      varying vec2 p;
+      void main(){
+        float r=length(p);
+        float streak=exp(-abs(p.y)*125.-abs(p.x)*8.)+exp(-abs(p.x)*155.-abs(p.y)*12.);
+        gl_FragColor=vec4(1.,.78,.33,pulse*(streak+.64*exp(-r*9.)));
+      }`
+  }));
+  reflection.rotation.x=charm.rotation.x;
+  reflection.position.set(0,-.053,-.055);
+  reflection.renderOrder=8;
+  jewel.add(reflection);
   charm.position.z=-.011;
   const links=23;
   const chain=new T.InstancedMesh(new T.TorusGeometry(.0048,.00165,6,12),gold,links*2);
@@ -346,6 +375,10 @@ function pendant(root,map){
     pivot.visible=k>0;
     strand.scale.z=k;
     jewel.position.z=-drop*k;
+    const pulse=smooth(t,7.04,7.52)*(1-smooth(t,7.54,8.13));
+    reflection.material.uniforms.pulse.value=pulse;
+    reflection.visible=pulse>0;
+    charm.material.color.setScalar(1+.75*pulse);
     jewel.scale.setScalar(k);
     jewel.rotation.y=.07*sin((t-5.4)*3.4)*Math.exp(-Math.max(0,t-6)*.51)+.013*sin(t*1.59);
   };
@@ -367,7 +400,7 @@ function pools(root,time){
         vec2 sh=vec2(abs(p.x)-.406+.66*(.396-p.y),p.y-.396);
         shade+=smoothstep(1.,3.,time)*.34*exp(-dot(sh*vec2(23.,5.6),sh*vec2(23.,5.6)));
         shade+=.17*exp(-520.*pow(abs(abs(p.x)-.41),2.))*smoothstep(2.,4.,time);
-        vec2 b=max(abs(p-vec2(0.,-.338))-vec2(.125,.087),0.);
+        vec2 b=max(abs(p-vec2(0.,${hearthY}))-vec2(.119,.078),0.);
         shade+=smoothstep(5.,5.9,time)*(.6*exp(-550.*dot(a,a))+.64*exp(-1400.*dot(b,b)));
         float glow=.34*exp(-47.*dot(b,b))*smoothstep(6.,6.8,time)*(.91+.09*sin(time*10.))+.23*exp(-82.*dot(a,a))*smoothstep(5.42,6.,time);
         gl_FragColor=vec4(mix(vec3(.21,.062,.005),vec3(1.,.58,.08),glow/(glow+shade+.0001)),min(.86,shade+glow));
@@ -436,10 +469,9 @@ export function mandapam(root,atlas,metal,festoon,flowers){
   rose.build();
   const reveal=pendant(root,atlas),perch=songbirds(root,atlas);
   pools(root,time);fire(root,time);shower(root,time);
-  return (t,view)=>{
+  return t=>{
     time.value=t;
-    // Open the sightline for overhead scans, without altering the card pose.
-    cut.value=smooth(view.z,.335,.455);
+    cut.value=0;
     assemble(t);reveal(t);perch(t);
   };
 }

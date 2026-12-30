@@ -1,6 +1,6 @@
-import {createPaperLock} from './ar-paper.js?v=hand10';
+import {createPaperLock} from './ar-paper.js?v=blessing13';
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=hand10';
+import {createLetter} from './ar-scene.js?v=blessing13';
 
 
 const video = document.querySelector('#camera');
@@ -23,10 +23,43 @@ let renderer, letter, tracker, stream, generation = 0;
 let paperLocked=false;
 let lastMatch=0;
 const holdMs=150;
+const music=document.querySelector('#music');
+const sound=document.querySelector('#sound');
+let musicEnabled=true;
+let needsTap=false;
+
+function syncSound(){
+  const playing=!music.paused;
+  sound.classList.toggle('playing',playing);
+  sound.setAttribute('aria-label',playing?'Pause music':'Play music');
+}
+async function startMusic(){
+  sound.hidden=false;
+  if(!musicEnabled || needsTap || document.hidden)return;
+  try{
+    await music.play();
+  }catch(error){
+    if(error.name==='NotAllowedError')needsTap=true;
+    syncSound();
+  }
+}
+music.addEventListener('playing',syncSound);
+music.addEventListener('pause',syncSound);
+sound.addEventListener('click',()=>{
+  musicEnabled=music.paused;
+  needsTap=false;
+  if(musicEnabled)startMusic();
+  else {
+    music.pause();
+    syncSound();
+  }
+});
 
 function loseCard(now){
   if(!anchor.visible)return;
   lostTime=now;
+  music.pause();
+  sound.hidden=true;
   anchor.visible=false;
   paperLocked=false;
   guide.hidden=status.hidden=false;
@@ -81,6 +114,8 @@ function draw(now) {
 }
 
 function stop() {
+  music.pause();
+  sound.hidden=true;
   pendingFrame=null;
   generation++;
   lastMatch=0;
@@ -105,6 +140,7 @@ function showPreview(message) {
   canvas.hidden = false;
   anchor.matrix.identity();
   anchor.visible = true;
+  startMusic();
   startTime = performance.now();
   resize();
   renderer.setAnimationLoop(draw);
@@ -190,6 +226,7 @@ async function scan() {
             if(!startTime || now-lostTime>3000)startTime=now;
             else startTime+=now-lostTime;
             anchor.visible=true;
+            startMusic();
             guide.hidden=status.hidden=true;
           }
         }
