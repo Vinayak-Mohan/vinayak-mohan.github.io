@@ -83,7 +83,7 @@ function stardust(group,canvas,width,start,side,clock){
   return t=>{
     trail.visible=t>start-1.2 && t<start+1.8;
     if(trail.visible){
-      material.uniforms.source.value.set(0,.378,.202)
+      material.uniforms.source.value.set(0,.378,.144)
         .sub(group.position).applyAxisAngle(axis,-group.rotation.x);
     }
   };

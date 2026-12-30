@@ -3,7 +3,7 @@ import {foliage} from './ar-flora.js?v=temple3';
 import {traceSurface} from './ar-trace.js?v=relief5';
 const {sin,cos,PI}=Math;
 const V=(...v)=>new T.Vector3(...v),tau=2*PI;
-const X=.406,Y=.396,H=.836;
+const X=.406,Y=.396,H=.769;
 const smooth=(t,a,b)=>T.MathUtils.smootherstep(t,a,b);
 
 // Pixel coordinates refer to the two full-resolution artwork sheets.
@@ -155,7 +155,7 @@ function structure(root,metal,flowers,time,cut){
     });
   }
   const swags=traceSurface(flowers.image,[190,301,1791,399],185,48,(u,v,d)=>{
-    const hang=.157*(v-.125);
+    const hang=.174*H*(v-.125);
     return [.703*(u-.5),-hang,.008*sin(u*4*PI)+.06*hang,.016*(1-Math.exp(-d*.51))];
   });
   const festoon=mesh(root,swags,near,0,-Y-.027,H-.029);festoon.rotation.x=PI/2;
@@ -271,7 +271,7 @@ function pendant(root,map){
   const g=traceSurface(map.image,region,48,60,(u,v,d)=>[.085*(u-.5),.139*(.08-v),0,.016*(1-Math.exp(-d*.19))]);
   const charm=new T.Mesh(g,new T.MeshBasicMaterial({map,alphaTest:.37}));
   charm.rotation.x=PI/2-.42;
-  const drop=H-.274;
+  const drop=H-.216;
   const links=Math.round(drop/.0093)+1;
   const chain=new T.InstancedMesh(new T.TorusGeometry(.0045,.00135,5,10),new T.MeshBasicMaterial({color:0xe9a338}),links);
   const pose=new T.Object3D();
