@@ -137,6 +137,7 @@ export function createPaperLock(tracker,image){
   const matrix=new Matrix4();
   const horizontal=new Vector3(),vertical=new Vector3(),normal=new Vector3();
   let previous=null,older=null,lastTime=0,interval=0,steady=null;
+  const tiltVelocity=new Vector3(), residual=new Vector3();
   let attempt=0;
   return (world,centre,reset,frame,now=performance.now())=>{
     if(reset)previous=older=steady=null;
@@ -254,6 +255,11 @@ export function createPaperLock(tracker,image){
       return null;
     }
 
+    // Resample in the new perspective. Near and far borders change scale
+    // at different rates when only one side is lifted.
+    if(previous && Math.hypot(locked[6]-previous[6],locked[7]-previous[7])>.003){
+      locked=locate(locked,2)||locked;
+    }
     const [a,b,c,d,f,g,m,n]=locked;
     // Reconstruct the depth axis from the same print fit as the two paper axes.
     // The recognition matrix may be stale or entirely absent during a tilt.
@@ -270,13 +276,21 @@ export function createPaperLock(tracker,image){
       previous=null;
       return null;
     }
-    // Suppress tilt noise amplified at the roof without delaying the paper.
     normal.normalize();
-    if(previous && steady && dt>0 && dt<150){
-      const delta=steady.distanceTo(normal);
-      const tau=4+100/(1+(delta/.016)**4);
-      steady.lerp(normal,1-Math.exp(-dt/tau)).normalize();
-    }else steady=normal.clone();
+    if(previous && steady && dt>0 && dt<125){
+      // Predict continuous tilt so small measurement errors can be damped
+      // without leaving the roof behind the moving paper.
+      steady.addScaledVector(tiltVelocity,dt).normalize();
+      residual.subVectors(normal,steady);
+      const motion=Math.min(1,residual.length()/.024);
+      const gain=1-Math.exp(-dt/(52-44*motion));
+      steady.addScaledVector(residual,gain).normalize();
+      tiltVelocity.addScaledVector(residual,gain*gain/dt);
+      tiltVelocity.addScaledVector(steady,-steady.dot(tiltVelocity));
+    }else{
+      steady=normal.clone();
+      tiltVelocity.set(0,0,0);
+    }
     normal.copy(steady).multiplyScalar(Math.sqrt(area));
     older=previous;
     previous=locked;

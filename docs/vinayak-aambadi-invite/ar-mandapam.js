@@ -42,9 +42,9 @@ function casket(map,w,d,h,face,cap=face){
   return g;
 }
 
-function finish(map,time,cut,front=false){
+function finish(map,time,cut,front=false,firelit=false){
   return new T.ShaderMaterial({
-    uniforms:{map:{value:map},time,cut,front:{value:front?1:0}},side:T.DoubleSide,
+    uniforms:{map:{value:map},time,cut,firelit:{value:firelit?1:0},front:{value:front?1:0}},side:T.DoubleSide,
     vertexShader:`
       varying vec2 st;
       varying vec3 norm,eye;
@@ -52,13 +52,14 @@ function finish(map,time,cut,front=false){
         st=uv;
         norm=normalMatrix*normal;
         vec4 p=modelViewMatrix*vec4(position,1.);
+
         eye=-p.xyz;
         gl_Position=projectionMatrix*p;
       }`,
     fragmentShader:`
       varying vec2 st;
       varying vec3 norm,eye;
-      uniform float time,cut,front;
+      uniform float time,cut,front,firelit;
       uniform sampler2D map;
       void main(){
         vec4 paint=texture2D(map,st);
@@ -69,6 +70,8 @@ function finish(map,time,cut,front=false){
         float gold=smoothstep(.08,.31,paint.r-paint.b)*smoothstep(.26,.7,paint.g);
         float glint=pow(max(0.,cos(st.x*11.+st.y*3.-time*1.26)),40.);
         vec3 c=paint.rgb*(.945+.14*dotLight)+gold*(sheen*.41+glint*.145)*vec3(1.,.79,.41);
+        float flicker=.8+.13*sin(time*9.)+.07*sin(time*17.3);
+        c+=firelit*vec3(.32,.105,.015)*flicker*smoothstep(6.,6.7,time);
         gl_FragColor=vec4(c,1.-front*cut);
       }`,
     transparent:front,depthWrite:!front
@@ -173,6 +176,7 @@ function structure(root,metal,flowers,time,cut){
     mesh(stand,lamp,gold);
   }
   const altar=group(0,-.333,0,4.67,5.96);
+  const litMetal=finish(metal,time,cut,false,true);
   const tier=(w,d,h,z,rect,top)=>mesh(altar,casket(metal,w,d,h,rect,top),gold,0,0,z);
   tier(.312,.205,.033,.019,[942,743,751,86],[1040,720,516,23]);
   tier(.284,.187,.039,.054,[989,635,652,84],[1036,611,555,12]);
@@ -180,8 +184,8 @@ function structure(root,metal,flowers,time,cut){
   const lip=casket(metal,.255,.022,.022,[1092,581,461,18],[1123,561,387,17]);
   const sideRail=casket(metal,.023,.145,.022,[1092,581,461,18],[1084,441,24,40]);
   for(const s of [-1,1]){
-    mesh(altar,lip,gold,0,.075*s,.092);
-    mesh(altar,sideRail,gold,s*.116,0,.092);
+    mesh(altar,lip,litMetal,0,.075*s,.092);
+    mesh(altar,sideRail,litMetal,s*.116,0,.092);
     for(const d of [-1,1]){
       const rosette=casket(metal,.038,.034,.018,[1049,580,55,18],[1027,547,75,35]);
       mesh(altar,rosette,gold,s*.115,d*.075,.105);
@@ -193,8 +197,12 @@ function structure(root,metal,flowers,time,cut){
 function fire(root,time){
   // Camera-facing tongues share a base with the logs or wick. Shape and
   // luminance evolve continuously at separate frequencies for each flame.
-  const rows=[[0,-.365,.089,.108,.12,6.04]];
-  for(const x of [-.292,.292])for(const s of [-1,1])rows.push([x+s*.034,-.328,.14,.027,.069,5.51+x*.59+s*.05]);
+  const rows=[
+    [-.034,-.344,.086,.092,.069,6.12],
+    [ .035,-.352,.086,.087,.066,6.21],
+    [ .002,-.372,.089,.108,.088,6.04]
+  ];
+  for(const x of [-.292,.292])for(const s of [-1,1])rows.push([x+s*.034,-.328,.14,.023,.059,5.51+x*.59+s*.05]);
   const g=new T.PlaneGeometry(1,1);
   const m=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{time},
     vertexShader:`
@@ -208,8 +216,8 @@ function fire(root,time){
         vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
         float scale=length(modelViewMatrix[0].xyz);
         vec3 up=normalize(modelViewMatrix[2].xyz);
-        vec3 vertical=normalize(up+vec3(0.,1.7,0.));
-        vec3 right=normalize(vec3(vertical.y,-vertical.x,0.));
+        vec3 vertical=normalize(up+vec3(0.,.42,0.));
+        vec3 right=normalize(vec3(vertical.y,-vertical.x,.0001));
         p.xyz+=scale*f*(right*position.x*flame.x*1.65+vertical*uv.y*flame.y*1.27);
         gl_Position=projectionMatrix*p;
       }`,
@@ -217,21 +225,50 @@ function fire(root,time){
       varying vec2 tex;
       varying float seed;
       uniform float time;
-      float tongue(vec2 p,float t,float offset,float height,float width){
-        float y=p.y/(height*(.97+.045*sin(t*1.26)+.06*sin(t*2.16)));
-        float x=p.x-offset*(1.-.45*y)+y*(.093*sin(7.*y-t)+.047*sin(11.*y-1.7*t));
-        float r=width*(1.-smoothstep(.13,1.14,y))*(.78+.22*sin(12.*y-t));
-        return (1.-smoothstep(0.,r+.006,abs(x)))*(1.-smoothstep(.81,1.,y));
+
+      float hash(vec2 p){
+        vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+      }
+      float noise(vec2 p){
+        vec2 i=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+                   mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
       }
       void main(){
         vec2 p=vec2((tex.x-.5)*1.65,tex.y*1.27);
-        float t=time*(seed>6.?4.24:2.65)+seed*71.;
-        float f=tongue(p,t,0.,1.,seed>6.?.21:.32);
-        if(seed>6.) f+=tongue(p,t+.8,-.22,.64,.23)+tongue(p,t+2.6,.23,.75,.2);
-        float halo=exp(-3.6*length((p-vec2(0.,.26))*vec2(1.1,.68)));
-        vec3 color=mix(vec3(1.,.31,.018),vec3(1.,.89,.13),smoothstep(.05,.54,f));
-        color=mix(color,vec3(1.,.97,.72),smoothstep(.68,1.53,f));
-        gl_FragColor=vec4(color,min(1.,f*1.68+halo*.49)*smoothstep(0.,.055,p.y));
+        float t=time+seed*79.;
+        float y=p.y;
+        float heat;
+        float halo;
+        if(seed>6.){
+          // Advect fuel upwards. Smaller eddies break away at the tips.
+          float gust=noise(vec2(t*1.7,seed*13.))-.5;
+          float bend=noise(vec2(y*3.-t*3.,t*.8))-.5;
+          p.x-=y*(.25*bend+.28*gust);
+          vec2 flow=vec2(5.*p.x+seed*31.,y*3.-t*4.6);
+          float curl=noise(flow*.73)-.5;
+          flow.x+=curl*(1.+2.*y);
+          float fuel=.58*noise(flow)+.29*noise(flow*2.14)+.13*noise(flow*4.3);
+          float distanceToCore=abs(p.x+.11*curl);
+          heat=1.-y*.97-distanceToCore*1.88+(fuel-.51)*(.72+.76*y)+.10*gust;
+          heat-=smoothstep(.92,1.26,y);
+          halo=.38*exp(-7.*p.x*p.x-3.8*y)*(1.+gust*.36);
+        }else{
+          // A wick sustains a narrow flame with a nearly still base.
+          y/=1.+.05*sin(6.*t)+.035*sin(11.3*t);
+          p.x+=y*y*(.11*sin(3.7*t)+.062*sin(7.3*t));
+          float radius=.29*sqrt(max(0.,1.-y))*(.58+.42*smoothstep(0.,.26,y));
+          heat=1.-abs(p.x)/(radius+.01)-.83*y;
+          halo=.29*exp(-8.*p.x*p.x-3.2*y);
+        }
+        vec3 color=mix(vec3(1.,.27,.018),vec3(1.,.68,.065),smoothstep(.02,.34,heat));
+        color=mix(color,vec3(1.,.99,.83),smoothstep(.29,.74,heat));
+        float opacity=smoothstep(-.055,.33,heat);
+        float edge=(1.-smoothstep(.65,.82,abs(p.x)))*(1.-smoothstep(1.,1.24,y));
+        gl_FragColor=vec4(color,min(1.,opacity+halo)*edge*smoothstep(0.,.045,y));
       }`});
   m.forceSinglePass=true;
   const mesh=new T.InstancedMesh(g,m,rows.length);
@@ -247,16 +284,16 @@ function fire(root,time){
       varying float a;
       void main(){
         float i=position.z;
-        float u=fract(time*(.44+.23*abs(position.x))+i*.618);
-        a=smoothstep(6.2,6.8,time)*(1.-u)*sin(u*3.14159);
-        vec3 p=vec3(position.x*(.026+.07*u)+.016*sin(i+u*11.),-.361+.032*position.y,.116+.156*u);
+        float u=fract(time*(.62+.25*abs(position.x))+i*.618);
+        a=smoothstep(6.2,6.8,time)*sin(u*3.14159)*smoothstep(.12,.8,sin(i*51.+floor(time*(.62+.25*abs(position.x))+i*.618)*43.));
+        vec3 p=vec3(position.x*(.033+.045*u)+.009*sin(i+u*10.),-.34+.038*position.y,.118+.129*u);
         if(i>=26.){
           float q=fract(time*.115+i*.637);
           p=vec3(.46*position.x+.032*sin(time+i),.29*position.y,.19+.8*q);
           a=smoothstep(.4,2.7,time)*sin(q*3.14159)*(.43+.3*sin(time*2.5+i));
         }
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-        gl_PointSize=2.+6.*a;
+        gl_PointSize=1.+(i<26.?2.8:6.)*a;
       }`,
     fragmentShader:`
       varying float a;
@@ -271,24 +308,45 @@ function pendant(root,map){
   const g=traceSurface(map.image,region,48,60,(u,v,d)=>[.085*(u-.5),.139*(.08-v),0,.016*(1-Math.exp(-d*.19))]);
   const charm=new T.Mesh(g,new T.MeshBasicMaterial({map,alphaTest:.37}));
   charm.rotation.x=PI/2-.42;
-  const drop=H-.216;
-  const links=Math.round(drop/.0093)+1;
-  const chain=new T.InstancedMesh(new T.TorusGeometry(.0045,.00135,5,10),new T.MeshBasicMaterial({color:0xe9a338}),links);
+  // Both strands meet the pendant's eyelet. Keep the two upper ends
+  // fixed in the rear beam as the necklace unfolds.
+  const drop=.137;
+  const gold=new T.MeshBasicMaterial({color:0xf4b647});
+  const ring=new T.Mesh(new T.TorusGeometry(.011,.003,8,24),gold);
+  ring.rotation.x=PI/2;
+  const jewel=new T.Group();
+  jewel.add(ring,charm);
+  charm.position.z=-.011;
+  const links=25;
+  const chain=new T.InstancedMesh(new T.TorusGeometry(.0048,.00165,6,12),gold,links*2);
   const pose=new T.Object3D();
-  for(let i=0;i<links;i++){
-    pose.position.set(0,0,-i*drop/(links-1));
-    pose.scale.y=1.28;pose.rotation.set(PI/2,i%2?.92:0,0);pose.updateMatrix();chain.setMatrixAt(i,pose.matrix);
+  const strand=new T.Group();
+  strand.add(chain);
+  pivot.add(strand,jewel);
+  for(const side of [-1,1]){
+    const curve=new T.QuadraticBezierCurve3(
+      V(side*.179,.012,.016),V(side*.130,-.017,-drop*.87),V(side*.008,0,-drop+.007)
+    );
+    for(let i=0;i<links;i++){
+      const u=i/(links-1);
+      curve.getPointAt(u,pose.position);
+      pose.quaternion.setFromUnitVectors(V(0,-1,0),curve.getTangentAt(u));
+      pose.rotateY(i%2?1.06:.12);
+      pose.scale.y=1.33;
+      pose.updateMatrix();
+      chain.setMatrixAt((side>0?links:0)+i,pose.matrix);
+    }
   }
-  chain.frustumCulled=false;pivot.add(charm,chain);
+  chain.frustumCulled=false;
   return t=>{
     const k=smooth(t,5.41,7.24);
-    pivot.visible=k>0;chain.scale.z=k;
-    charm.position.z=-drop*k;
-    charm.scale.setScalar(smooth(t,5.48,6.48));
-    pivot.rotation.y=.074*sin((t-5.4)*3.4)*Math.exp(-Math.max(0,t-6)*.51)+.013*sin(t*1.59);
+    pivot.visible=k>0;
+    strand.scale.z=k;
+    jewel.position.z=-drop*k;
+    jewel.scale.setScalar(k);
+    jewel.rotation.y=.07*sin((t-5.4)*3.4)*Math.exp(-Math.max(0,t-6)*.51)+.013*sin(t*1.59);
   };
 }
-
 function pools(root,time){
   const g=new T.PlaneGeometry(1,1);
   const m=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{time},
