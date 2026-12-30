@@ -1,3 +1,4 @@
+import {traceArch,traceSurface} from './ar-trace.js?v=relief5';
 import * as T from 'three';
 
 const ease=(t,a,d)=>T.MathUtils.smoothstep(t,a,a+d);
@@ -6,6 +7,7 @@ const H=.64, base=.247, lean=.96;
 // Coordinates in the canopy's own plane. Both tips meet the side borders.
 const span=y=>1.10-.14*y;
 function canopy(root,art) {
+  const relief=traceArch(art.image);
   const geometry=new T.PlaneGeometry(1,1,50,42);
   const pos=geometry.attributes.position;
   for(let i=0;i<pos.count;i++){
@@ -16,18 +18,21 @@ function canopy(root,art) {
   for(const shadow of [true,false]){
     const mat=new T.ShaderMaterial({
       uniforms:{time,angle,art:{value:art},shadow:{value:shadow}},
-      transparent:true,side:T.DoubleSide,depthWrite:!shadow,
+      transparent:true,side:shadow?T.DoubleSide:T.FrontSide,depthWrite:!shadow,
       vertexShader:`
         varying vec2 tex;
+        varying vec3 surfaceNormal;
         uniform bool shadow;
         void main(){
           tex=uv;
+          surfaceNormal=normalMatrix*normal;
           vec3 p=position;
           if(shadow)p=vec3(p.x-.22*p.y,-.38*p.y,.002);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         }`,
       fragmentShader:`
         varying vec2 tex;
+        varying vec3 surfaceNormal;
         uniform sampler2D art;
         uniform float time,angle;
         uniform bool shadow;
@@ -41,7 +46,12 @@ function canopy(root,art) {
           if(shadow){
             gl_FragColor=vec4(.19,.065,.015,col.a*coverage*(.25-.21*h));
           }else{
-            if(col.a*coverage<.015)discard;
+            if(coverage<.015)discard;
+            vec3 n=normalize(surfaceNormal);
+            float shine=pow(max(0.,dot(n,normalize(vec3(-.35,.45,.85)))),19.);
+            col.rgb*=.82+.23*n.z+.14*n.y;
+            col.rgb+=vec3(.34,.19,.06)*shine;
+            col.a=smoothstep(.05,.34,col.a);
             float glint=pow(max(0.,cos(tex.x*10.+tex.y*3.-time*1.55+angle*3.)),32.);
             col.rgb+=vec3(1.,.65,.23)*(.45*glint*smoothstep(.12,.55,col.g)+.54*(1.-smoothstep(.08,.18,front)));
             gl_FragColor=vec4(col.rgb,col.a*coverage);
@@ -50,7 +60,7 @@ function canopy(root,art) {
         }`
     });
     mat.forceSinglePass=true;
-    const mesh=new T.Mesh(geometry,mat);
+    const mesh=new T.Mesh(shadow?geometry:relief,mat);
     mesh.position.y=base;
     mesh.rotation.x=shadow?0:lean;
     mesh.renderOrder=shadow?-4:1;
@@ -61,11 +71,25 @@ function canopy(root,art) {
 
 // Atlas regions share a single GPU texture. Pivots are the feet, bail or stem.
 function cutout(parent,atlas,[x,y,w,h],width,px=.5,py=.5,order=4){
-  const geo=new T.PlaneGeometry(width,width*h/w);
-  geo.translate(width*(.5-px),width*h/w*(py-.5),0);
-  const uv=geo.attributes.uv;
-  for(let i=0;i<uv.count;i++)uv.setXY(i,(x+w*uv.getX(i))/1280,1-(y+h*(1-uv.getY(i)))/1280);
-  const m=new T.MeshBasicMaterial({map:atlas,side:T.DoubleSide,transparent:true,alphaTest:.024});
+  const flower=width===1;
+  const sculpt=flower || x===147 || x===780;
+  let geo;
+  if(sculpt){
+    const region=[x,y,w,h].map(value=>value*atlas.image.width/1280);
+    const cols=flower?12:56;
+    const rows=flower?12:64;
+    geo=traceSurface(atlas.image,region,cols,rows,(u,v,d)=>[
+      width*(u-px),width*h/w*(py-v),0,width*.14*(1-Math.exp(-d*(flower ? .48 : .19)))
+    ]);
+  }else{
+    geo=new T.PlaneGeometry(width,width*h/w);
+    geo.translate(width*(.5-px),width*h/w*(py-.5),0);
+    const uv=geo.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,(x+w*uv.getX(i))/1280,1-(y+h*(1-uv.getY(i)))/1280);
+  }
+  const m=new T.MeshBasicMaterial({
+    map:atlas,side:sculpt?T.FrontSide:T.DoubleSide,transparent:true,alphaTest:flower ? .5 : .024
+  });
   m.forceSinglePass=true;
   const obj=new T.Mesh(geo,m);
   obj.renderOrder=order;
@@ -76,7 +100,7 @@ function cutout(parent,atlas,[x,y,w,h],width,px=.5,py=.5,order=4){
 function jewels(stage,atlas){
   const pivot=new T.Group();
   stage.add(pivot);
-  pivot.position.set(0,.53,.019);
+  pivot.position.set(0,.53,-.014);
   const charm=cutout(pivot,atlas,[780,79,320,488],.091,.5,.083);
   const chain=new T.InstancedMesh(new T.TorusGeometry(.005,.0018,5,12),new T.MeshBasicMaterial({color:0xe8ab43}),38);
   const pose=new T.Object3D();
@@ -121,13 +145,13 @@ function jewels(stage,atlas){
     garland.instanceMatrix.needsUpdate=true;
     for(const {s,bird,buds} of side){
       const k=ease(t,3.58+s*.17,1.14), hop=1-k;
-      bird.position.set(s*(.253+.097*hop),.383+.084*hop+.035*sin(PI*k),.022+.047*hop);
+      bird.position.set(s*(.253+.097*hop),.383+.084*hop+.035*sin(PI*k),.03+.047*hop);
       bird.scale.set(-s*k,k,k);
       bird.rotation.z=s*(.19*hop+.042*sin(t*2.15+s)+.112*Math.pow(Math.max(0,sin(t*1.5+s)),14));
       for(const {slot,f,i,red} of buds){
         const g=ease(t,4.5+f*.98+s*.09,.45);
         const bend=4*f*(1-f);
-        pose.position.set(s*.212*(1-f),.413+.123*f-bend*(.114+.006*sin(t*2+s)*Math.exp(-age*.5)),.036+bend*(.036+.008*sin(t*1.65+s))+(red?.009:.002*sin(i*5)));
+        pose.position.set(s*.212*(1-f),.413+.123*f-bend*(.114+.006*sin(t*2+s)*Math.exp(-age*.5)),.03-.044*f+bend*(.062+.008*sin(t*1.65+s))+(red?.009:.002*sin(i*5)));
         pose.rotation.z=i*2.4+.08*sin(t*2+i);
         pose.scale.setScalar(g*(red?.046:.035+.004*sin(i*7)));
         pose.updateMatrix();
@@ -182,3 +206,5 @@ export function makeGarden(root,arch,atlas){
     for(const update of updates)update(time);
   };
 }
+
+

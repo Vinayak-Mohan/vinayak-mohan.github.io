@@ -1,5 +1,5 @@
-import {createBorder} from './ar-botany.js?v=illustrated4';
-import {makeGarden} from './ar-garden.js?v=illustrated4';
+import {createBorder} from './ar-botany.js?v=relief5';
+import {makeGarden} from './ar-garden.js?v=relief5';
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;
