@@ -1,3 +1,4 @@
+import {inscription} from './ar-inscription.js?v=rise6';
 import {createBorder} from './ar-botany.js?v=relief5';
 import {makeGarden} from './ar-garden.js?v=relief5';
 import * as THREE from 'three';
@@ -157,6 +158,28 @@ function gilding(parent,ink) {
           alpha=coverage+alpha*(1.-coverage);
           color=mix(color,gold,coverage/max(alpha,.00001));
         }
+        // Fade the ink beneath the moving inscription using the blank
+        // side margins of the same camera frame to follow local lighting.
+        float clearInk=smoothstep(6.92,7.68,time)*(1.-smoothstep(20.9,21.77,time));
+        if(clearInk>0. && !frame){
+          float field=1.-smoothstep(.284,.366,abs(p.x));
+          field*=smoothstep(-.143,-.079,p.y)*(1.-smoothstep(.35,.372,p.y));
+          float mask=field*clearInk;
+          if(mask>0.){
+            vec3 paper=vec3(1.,.95,.83)-.10*dot(p,p);
+            if(!preview){
+              vec4 l=projectCard*vec4(-.328,clamp(p.y,-.025,.3),0.,1.);
+              vec4 r=projectCard*vec4(.328,clamp(p.y,-.025,.3),0.,1.);
+              vec3 left=texture2D(cameraInk,l.xy/l.w*.5+.5).rgb;
+              vec3 right=texture2D(cameraInk,r.xy/r.w*.5+.5).rgb;
+              paper=mix(left,right,clamp(.5+p.x/.656,0.,1.));
+              paper=mix(paper,vec3(1.,.925,.79),.24);
+            }
+            paper+=.045*exp(-18.*dot(p,p));
+            alpha=mask+alpha*(1.-mask);
+            color=mix(color,paper,mask/max(alpha,.00001));
+          }
+        }
         gl_FragColor=vec4(color,alpha);
       }`
   });
@@ -167,11 +190,18 @@ function gilding(parent,ink) {
 }
 
 export async function createLetter(parent) {
+  const fonts=Promise.allSettled([
+
+    document.fonts.load('600 61px "DM Sans"'),
+    document.fonts.load('italic 600 245px "Cormorant Garamond"')
+  ]);
   const loader=new THREE.TextureLoader();
   const [ink,arch,botany,atlas]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-botany.webp','garden-jewels.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
   const garden=makeGarden(parent,arch,atlas);
   const border=createBorder(parent,botany);
+  await Promise.race([fonts,new Promise(resolve=>setTimeout(resolve,1200))]);
+  const lift=inscription(parent,ink.image);
   return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){
     // Only upload when the matched camera pose changes. Keep the frame on device.
     if(frame && foil.cameraInk.value===ink){
@@ -189,8 +219,12 @@ export async function createLetter(parent) {
     foil.angle.value=angle;
     garden(t,angle);
     border(t);
+    lift(t);
   }};
 }
+
+
+
 
 
 
