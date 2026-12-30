@@ -83,7 +83,7 @@ function stardust(group,canvas,width,start,side,clock){
   return t=>{
     trail.visible=t>start-1.2 && t<start+1.8;
     if(trail.visible){
-      material.uniforms.source.value.set(0,.399,.193)
+      material.uniforms.source.value.set(0,.378,.202)
         .sub(group.position).applyAxisAngle(axis,-group.rotation.x);
     }
   };
@@ -112,7 +112,7 @@ function line(root,clock,canvas,width,y,z,start,side=0){
       void main(){
         float x=script?tex.x:abs(tex.x-.5);
         float age=clock-start-x*(script?1.36:.76);
-        float show=smoothstep(-.12,.24,age)*(1.-smoothstep(19.6,20.85,clock+x*.48));
+        float show=smoothstep(-.12,.24,age);
         vec2 d=vec2(.003,.006);
         float core=texture2D(ink,tex).a;
         float edge=texture2D(ink,tex+vec2(0.,d.y)).a;
@@ -133,8 +133,8 @@ function line(root,clock,canvas,width,y,z,start,side=0){
   group.add(mesh);
   const trail=side?stardust(group,canvas,width,start,side,clock):null;
   return t=>{
-    group.visible=t>start-1.2 && t<20.9;
-    const raised=ease(t,start-.24,1.57)*(1-ease(t,19.65,1.41));
+    group.visible=t>start-1.2;
+    const raised=ease(t,start-.24,1.57);
     group.position.set(0,y-.026*(1-raised),z-.024*(1-raised));
     group.rotation.x=.46+.26*raised;
     if(trail)trail(t);
@@ -151,17 +151,21 @@ export function inscription(root){
   ctx.fillRect(15,253,270,6);
   ctx.fillRect(739,253,270,6);
   const updates=[
-    line(root,clock,label('Vinayak',script,3),.286,.151,.15,8.03,-1),
-    line(root,clock,label('Aambadi',script,3),.342,.052,.077,9.29,1),
-    line(root,clock,amp,.08,.091,.111,9.51),
-    line(root,clock,label('11 February 2027','600 132px "Bodoni Moda",serif',1),.366,-.036,.034,11.27),
-    line(root,clock,label('MUHURTHAM   ·   9:50 – 10:20 AM','600 94px "DM Sans",sans-serif'),.48,-.085,.024,12.02)
+    line(root,clock,label('Vinayak',script,3),.282,.149,.106,8.03,-1),
+    line(root,clock,label('Aambadi',script,3),.326,.068,.056,9.29,1),
+    line(root,clock,amp,.067,.105,.077,9.51),
+    line(root,clock,label('11 February 2027','600 132px "Bodoni Moda",serif',1),.365,-.019,.031,11.27),
+    line(root,clock,label('MUHURTHAM   ·   9:50 – 10:20 AM','600 94px "DM Sans",sans-serif'),.46,-.07,.021,12.02)
   ];
   return t=>{
     clock.value=t;
     for(const update of updates)update(t);
   };
 }
+
+
+
+
 
 
 

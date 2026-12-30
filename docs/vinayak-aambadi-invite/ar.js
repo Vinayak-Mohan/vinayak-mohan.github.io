@@ -1,6 +1,6 @@
 import {createPaperLock} from './ar-paper.js?v=centre9';
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=script7';
+import {createLetter} from './ar-scene.js?v=temple3';
 
 
 const video = document.querySelector('#camera');
@@ -50,9 +50,9 @@ function resize() {
     camera.fov = 38;
     camera.near = .01;
     camera.far = 20;
-    const distance = 1.82 / Math.min(1, aspect);
-    camera.position.set(0, -.62 * distance, .785 * distance);
-    camera.lookAt(0, 0, .06);
+    const distance = Math.max(2.85, 2.02 / aspect);
+    camera.position.set(0, -.77 * distance, .638 * distance);
+    camera.lookAt(0, 0, .43);
   }
   camera.updateProjectionMatrix();
 }
@@ -222,3 +222,7 @@ async function init() {
   }
 }
 init();
+
+
+
+

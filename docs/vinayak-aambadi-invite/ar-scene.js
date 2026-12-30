@@ -1,6 +1,6 @@
-import {inscription} from './ar-inscription.js?v=script7';
-import {createBorder} from './ar-botany.js?v=relief5';
-import {makeGarden} from './ar-garden.js?v=relief5';
+import {inscription} from './ar-inscription.js?v=temple3';
+import {mandapam} from './ar-mandapam.js?v=temple3';
+
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;
@@ -160,10 +160,10 @@ function gilding(parent,ink) {
         }
         // Fade the ink beneath the moving inscription using the blank
         // side margins of the same camera frame to follow local lighting.
-        float clearInk=smoothstep(6.92,7.68,time)*(1.-smoothstep(20.35,21.48,time));
+        float clearInk=smoothstep(4.88,5.83,time);
         if(clearInk>0. && !frame){
           float field=1.-smoothstep(.284,.366,abs(p.x));
-          field*=smoothstep(-.143,-.079,p.y)*(1.-smoothstep(.35,.372,p.y));
+          field*=smoothstep(-.394,-.374,p.y)*(1.-smoothstep(.35,.372,p.y));
           float mask=field*clearInk;
           if(mask>0.){
             vec3 paper=vec3(1.,.95,.83)-.10*dot(p,p);
@@ -198,10 +198,10 @@ export async function createLetter(parent) {
     document.fonts.load('italic 600 245px "Cormorant Garamond"')
   ]);
   const loader=new THREE.TextureLoader();
-  const [ink,arch,botany,atlas]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-botany.webp','garden-jewels.webp'].map(name=>loader.loadAsync('assets/'+name)));
+  const [ink,metal,festoon,atlas,flowers]=await Promise.all(['letter-ink.png','mandap-metal.webp','mandap-festoon.webp','garden-jewels.webp','temple-blooms.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
-  const garden=makeGarden(parent,arch,atlas);
-  const border=createBorder(parent,botany);
+  const ceremony=mandapam(parent,atlas,metal,festoon,flowers);
+  
   await Promise.race([fonts,new Promise(resolve=>setTimeout(resolve,1200))]);
   const lift=inscription(parent);
   return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){
@@ -219,11 +219,16 @@ export async function createLetter(parent) {
     foil.time.value=t;
     foil.preview.value=preview;
     foil.angle.value=angle;
-    garden(t,angle);
-    border(t);
+    ceremony(t,view);
+    
     lift(t);
   }};
 }
+
+
+
+
+
 
 
 
