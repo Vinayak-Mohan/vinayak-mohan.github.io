@@ -1,4 +1,4 @@
-import {makeGarden} from './ar-garden.js?v=botany2';
+import {makeGarden} from './ar-garden.js?v=pearls1';
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;

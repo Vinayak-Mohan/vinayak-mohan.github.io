@@ -1,3 +1,4 @@
+import {jewellery} from './ar-jewellery.js?v=pearls1';
 import * as T from 'three';
 
 const {sin,cos,PI}=Math;
@@ -213,6 +214,7 @@ function border(root,atlas,time){
   }
   frame.add(6,point(0,.424,.015),.066,1.22,.06,0,PI);
   frame.add(6,point(0,-.424,.019),.079,4.41,-.18,0,0);
+  jewellery(root,frame,time);
   frame.build();
 }
 
@@ -224,6 +226,7 @@ export function growCanopy(root,stage,atlas){
   border(root,atlas,time);
   return seconds=>{time.value=seconds};
 }
+
 
 
 

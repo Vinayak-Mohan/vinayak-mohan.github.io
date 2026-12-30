@@ -1,4 +1,4 @@
-import {growCanopy} from './ar-botany.js?v=botany2';
+import {growCanopy} from './ar-botany.js?v=pearls1';
 import * as T from 'three';
 
 const ease=(t,a,d)=>T.MathUtils.smoothstep(t,a,a+d);
