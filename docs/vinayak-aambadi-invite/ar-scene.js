@@ -1,6 +1,6 @@
-import {inscription} from './ar-inscription.js?v=blessing13';
-import {mandapam} from './ar-mandapam.js?v=blessing13';
-
+import {inscription} from './ar-inscription.js?v=arch15';
+import {createBorder} from './ar-botany.js?v=arch15';
+import {makeGarden} from './ar-garden.js?v=relief5';
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;
@@ -160,10 +160,10 @@ function gilding(parent,ink) {
         }
         // Fade the ink beneath the moving inscription using the blank
         // side margins of the same camera frame to follow local lighting.
-        float clearInk=smoothstep(4.88,5.83,time);
+        float clearInk=smoothstep(6.92,7.68,time)*(1.-smoothstep(20.35,21.48,time));
         if(clearInk>0. && !frame){
           float field=1.-smoothstep(.284,.366,abs(p.x));
-          field*=smoothstep(-.394,-.374,p.y)*(1.-smoothstep(.35,.372,p.y));
+          field*=smoothstep(-.143,-.079,p.y)*(1.-smoothstep(.35,.372,p.y));
           float mask=field*clearInk;
           if(mask>0.){
             vec3 paper=vec3(1.,.95,.83)-.10*dot(p,p);
@@ -179,17 +179,6 @@ function gilding(parent,ink) {
             alpha=mask+alpha*(1.-mask);
             color=mix(color,paper,mask/max(alpha,.00001));
           }
-        }
-        // The pendant reflection reaches the paper, spreading across the ink.
-        vec2 ray=p-vec2(0.,.29);
-        float radius=length(ray);
-        float wave=radius-(time-8.03)*.353;
-        float wash=exp(-wave*wave*280.)*.26+exp(-wave*wave*8000.)*.44;
-        color=mix(color,vec3(1.,.76,.27),wash*(1.-smoothstep(.33,.49,radius)));
-        if(abs(p.x)<.26 && abs(p.y-.067)<.085){
-          float lifted=smoothstep(9.1,11.95,time);
-          float shade=texture2D(ink,vUv+vec2(-.004,.006),2.).a;
-          color=mix(color,vec3(.26,.057,.01),shade*.32*(1.-lifted));
         }
         gl_FragColor=vec4(color,alpha);
       }`
@@ -209,12 +198,12 @@ export async function createLetter(parent) {
     document.fonts.load('italic 600 245px "Cormorant Garamond"')
   ]);
   const loader=new THREE.TextureLoader();
-  const [ink,metal,festoon,atlas,flowers]=await Promise.all(['letter-ink.png','mandap-metal.webp','mandap-festoon.webp','garden-jewels.webp','temple-blooms.webp'].map(name=>loader.loadAsync('assets/'+name)));
+  const [ink,arch,botany,atlas]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-botany.webp','garden-jewels.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
-  const ceremony=mandapam(parent,atlas,metal,festoon,flowers);
-  
+  const garden=makeGarden(parent,arch,atlas);
+  const border=createBorder(parent,botany);
   await Promise.race([fonts,new Promise(resolve=>setTimeout(resolve,1200))]);
-  const lift=inscription(parent,foil);
+  const lift=inscription(parent);
   return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){
     // Only upload when the matched camera pose changes. Keep the frame on device.
     if(frame && foil.cameraInk.value===ink){
@@ -230,16 +219,11 @@ export async function createLetter(parent) {
     foil.time.value=t;
     foil.preview.value=preview;
     foil.angle.value=angle;
-    ceremony(t,view);
-    
+    garden(t,angle);
+    border(t);
     lift(t);
   }};
 }
-
-
-
-
-
 
 
 
