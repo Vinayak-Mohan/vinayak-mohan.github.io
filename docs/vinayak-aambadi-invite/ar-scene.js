@@ -1,4 +1,4 @@
-import {makeGarden} from './ar-garden.js?v=garden1';
+import {makeGarden} from './ar-garden.js?v=botany2';
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;
@@ -165,9 +165,9 @@ function gilding(parent,ink) {
 
 export async function createLetter(parent) {
   const loader=new THREE.TextureLoader();
-  const [ink,arch,atlas]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-jewels.webp'].map(name=>loader.loadAsync('assets/'+name)));
+  const [ink,botany,atlas]=await Promise.all(['letter-ink.png','garden-botany.webp','garden-jewels.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
-  const garden=makeGarden(parent,arch,atlas);
+  const garden=makeGarden(parent,botany,atlas);
   return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){
     // Only upload when the matched camera pose changes. Keep the frame on device.
     if(frame && foil.cameraInk.value===ink){
