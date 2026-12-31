@@ -305,9 +305,12 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       if (debug) canvas.dataset.decoder = 'native';
       player.src = URL.createObjectURL(blob);
     };
-    worker = new Worker(new URL('./garland-worker.js?v=2', import.meta.url));
+    worker = new Worker(new URL('./garland-worker.js?v=3', import.meta.url));
     const current = worker;
     worker.onerror = fallback;
+    // Loading the worker and checking codec support can take longer than
+    // decoding a frame. Give startup its own deadline.
+    watchdog = setTimeout(fallback, 4000);
     worker.onmessage = ({data}) => {
       if (worker !== current) {
         data.frames?.forEach(close);
@@ -315,6 +318,8 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       }
       if (data.failed) return fallback();
       if (data.ready) {
+        clearTimeout(watchdog);
+        watchdog = 0;
         if (debug) canvas.dataset.decoder = 'worker';
         schedule();
         return;

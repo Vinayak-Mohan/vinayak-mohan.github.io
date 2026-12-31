@@ -51,6 +51,7 @@ function readFilm(buffer, film) {
 
 let decoder, samples, fps, remaining = 0;
 let requested = [];
+let activeKeyOnly = false;
 let batch = [];
 let activeStart = -1;
 let keyOnly = false;
@@ -58,7 +59,8 @@ function decodeNext() {
   if (!decoder || remaining || !requested.length) return;
   const start = requested.shift();
   activeStart = start;
-  remaining = keyOnly ? 1 : Math.min(4, samples.length - start);
+  activeKeyOnly = keyOnly;
+  remaining = activeKeyOnly ? 1 : Math.min(4, samples.length - start);
   for (let i = start; i < start + remaining; i++) {
     decoder.decode(new EncodedVideoChunk({
       type:i === start ? 'key' : 'delta',
@@ -100,8 +102,11 @@ self.onmessage = async ({data}) => {
       });
       decoder.configure(movie.config);
       postMessage({ready:true});
+      // A frame request can arrive during the asynchronous codec check.
+      decodeNext();
     } else {
-      const needsFullGroup = keyOnly && !data.keyOnly;
+      // The queue can change several times while a group is in flight.
+      const needsFullGroup = activeKeyOnly && !data.keyOnly;
       keyOnly = data.keyOnly;
       requested = data.groups.filter(start => start !== activeStart || needsFullGroup);
       decodeNext();

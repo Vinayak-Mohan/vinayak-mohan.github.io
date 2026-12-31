@@ -130,7 +130,9 @@
 }
 @supports (animation-timeline: view()) and (animation-range: entry) {
   @media (prefers-reduced-motion: no-preference) {
-    .venue-scene :is(img, .venue-ink) {
+    /* Hidden artwork joins its timeline at the current scroll position
+       as the venue starts drawing. */
+    .venue-scene:not(.awaiting-trace) :is(img, .venue-ink) {
       animation: venue-depth linear both;
       animation-timeline: --venue;
       animation-range: entry 25% exit 75%;
