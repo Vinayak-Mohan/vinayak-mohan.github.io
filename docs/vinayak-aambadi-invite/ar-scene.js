@@ -1,6 +1,6 @@
 import {inscription} from './ar-inscription.js?v=arch15';
-import {createBorder} from './ar-botany.js?v=arch17';
-import {makeGarden} from './ar-garden.js?v=arch16';
+import {createBorder} from './ar-botany.js?v=arch20';
+import {makeGarden} from './ar-garden.js?v=arch20';
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;
@@ -158,6 +158,17 @@ function gilding(parent,ink) {
           alpha=coverage+alpha*(1.-coverage);
           color=mix(color,gold,coverage/max(alpha,.00001));
         }
+        // A translucent wine wash settles underneath the branches. Keep
+        // the print visible near both edges and let the foil catch light.
+        if(frame){
+          float band=smoothstep(.38,.41,edge)*(1.-smoothstep(.451,.476,edge));
+          float wash=band*smoothstep(1.37,2.34,time-around*2.7);
+          float opacity=wash*(.74-.26*hot-.14*shimmer);
+          vec3 velvet=mix(vec3(.203,.027,.074),vec3(.43,.11,.105),.32*grain+.38*a);
+          float outAlpha=alpha+(1.-alpha)*opacity;
+          color=mix(color*alpha,velvet,opacity)/max(.00001,outAlpha);
+          alpha=outAlpha;
+        }
         // Fade the ink beneath the moving inscription using the blank
         // side margins of the same camera frame to follow local lighting.
         float clearInk=smoothstep(6.92,7.68,time)*(1.-smoothstep(20.35,21.48,time));
@@ -198,10 +209,10 @@ export async function createLetter(parent) {
     document.fonts.load('italic 600 245px "Cormorant Garamond"')
   ]);
   const loader=new THREE.TextureLoader();
-  const [ink,arch,botany,atlas]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-botany.webp','garden-jewels.webp'].map(name=>loader.loadAsync('assets/'+name)));
+  const [ink,arch,botany,atlas,sprays,birdArt]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-botany.webp','garden-jewels.webp','garden-sprays.webp','garden-songbird.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
-  const garden=makeGarden(parent,arch,atlas);
-  const border=createBorder(parent,botany);
+  const garden=makeGarden(parent,arch,atlas,birdArt);
+  const border=createBorder(parent,botany,sprays);
   await Promise.race([fonts,new Promise(resolve=>setTimeout(resolve,1200))]);
   const lift=inscription(parent);
   return {inkImage:ink.image,update(t,angle,preview,view,frame,projection){

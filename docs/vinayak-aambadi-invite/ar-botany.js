@@ -212,7 +212,113 @@ function filigree(root,time){
   return {wire,finish};
 }
 
-function border(root,atlas,time){
+// Each row is a separate branch. The spans overlap at their tapered ends.
+// Coordinates run clockwise from the upper left, in units of card width.
+function sprays(root,art,time,frame,wire,lightPath){
+  art.colorSpace=T.SRGBColorSpace;
+  art.anisotropy=4;
+  const rows=[[3,303],[308,507],[529,769],[775,1010]];
+  const sides=[
+    [[1,-.019,.33],[3,.267,.352],[2,.574,.309]],
+    [[2,-.016,.282],[0,.223,.369],[1,.541,.329]],
+    [[1,-.024,.377],[2,.301,.292],[3,.517,.356]],
+    [[3,-.02,.336],[1,.255,.358],[0,.553,.308]]
+  ];
+  const xyz=[],tex=[],clock=[],indices=[];
+  sides.forEach((branches,edge)=>{
+    const a=-edge*PI/2,dx=cos(a),dy=sin(a);
+    const at=(u,v=0,z=0)=>{
+      const wave=.011*sin(12*u+edge*2)+.007*sin(27*u+edge);
+      return point(dx*(u-.426)-dy*(.426+wave+v),dy*(u-.426)+dx*(.426+wave+v),z);
+    };
+    const when=u=>1.12+1.17*Math.min(edge+u,4-edge-u);
+    const stem=f=>at(f*.852,0,.009+.004*sin(17*f+edge));
+    wire(f=>[stem(f),when(f)],78,.0021);
+    if(edge<2)lightPath(stem,when);
+    else lightPath(f=>stem(1-f),f=>when(1-f));
+    branches.forEach(([row,start,length],j)=>{
+      const [top,bottom]=rows[row],first=clock.length;
+      const flip=(j+edge)%2;
+      const height=length*(bottom-top)/1536*1.31;
+      for(let i=0;i<=36;i++)for(let k=0;k<=6;k++){
+        const u=i/36,v=k/6-.5;
+        const along=start+length*u;
+        const lift=.021+.018*sin(PI*u)**2+.004*sin(9*u+edge+j);
+        const bank=.36*sin(7*u+edge*3+j);
+        const p=at(along,v*height,lift+height*(bank*v-.31*v*v));
+        xyz.push(...p.toArray());
+        tex.push(flip?1-u:u,1-(top+(.5-v)*(bottom-top))/1024);
+        clock.push(when(along/.852)+.07+.12*Math.abs(v));
+        if(i&&k){
+          const n=clock.length-1;
+          indices.push(n-8,n-1,n,n-8,n,n-7);
+        }
+      }
+    });
+    // Freestanding flowers bridge the joints between painted sprays.
+    const accents=[[.29,.607],[.248,.57],[.327,.55],[.289,.585]][edge];
+    accents.forEach((u,i)=>{
+      const t=when(u/.852)+.2,angle=a+(i?-.57:.67);
+      frame.add(5,at(u,0,.02),.076,t,.36,-.2,angle);
+      frame.add(4,at(u,.004,.043),.048+.009*sin(edge*5+i),t+.16,.24,.1,a);
+      frame.add(3,at(u+.028,i?.014:-.014,.036),.028,t+.31,.1,.26,-a);
+    });
+    // Sweep larger leaves out of the gaps, keeping the centre free for type.
+    const fans=[[.124,.46,.715],[.113,.386,.744],[.144,.413,.68],[.106,.349,.741]];
+    fans[edge].forEach((u,i)=>{
+      const side=(edge+i)%2?1:-1;
+      const t=when(u/.852)+.09;
+      const base=at(u,-side*.008,.021);
+      const turn=a+(i===1?1:-1)*PI/2;
+      frame.add(0,base,.086+.009*sin(edge+i),t,.45,-.25,turn+side*.41);
+      frame.add(1,base,.06+.012*cos(2*edge+i),t+.12,.52,.24,turn-side*.45);
+      if(i!==1 || edge===2)frame.add(3,at(u,side*.01,.037),.034,t+.24,.3,.12,a+.61*i);
+    });
+  });
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(tex,2));
+  geo.setAttribute('arrival',new T.Float32BufferAttribute(clock,1));
+  geo.setIndex(indices);
+  for(const shadow of [true,false]){
+    const mat=new T.ShaderMaterial({
+      uniforms:{time,art:{value:art},shadow:{value:shadow}},
+      side:T.DoubleSide,transparent:true,depthWrite:!shadow,
+      vertexShader:`
+        uniform float time;
+        uniform bool shadow;
+        attribute float arrival;
+        varying vec2 tex;
+        varying float reveal;
+        void main(){
+          tex=uv;
+          reveal=smoothstep(0.,.43,time-arrival);
+          vec3 p=position;
+          p.z*=reveal;
+          if(shadow)p=vec3(p.xy-p.z*vec2(.16,.28),.0015);
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+        }`,
+      fragmentShader:`
+        uniform sampler2D art;
+        uniform bool shadow;
+        varying vec2 tex;
+        varying float reveal;
+        void main(){
+          vec4 c=texture2D(art,tex);
+          c.a*=reveal;
+          if(c.a<.08)discard;
+          gl_FragColor=shadow?vec4(.076,.016,.004,c.a*.32):vec4(c.rgb*(1.+.65*(1.-reveal)),c.a);
+          #include <colorspace_fragment>
+        }`
+    });
+    mat.forceSinglePass=true;
+    const layer=new T.Mesh(geo,mat);
+    layer.renderOrder=shadow?-3:1;
+    root.add(layer);
+  }
+}
+
+function border(root,atlas,time,art){
   const frame=foliage(root,atlas,time);
   const {wire,finish}=filigree(root,time);
   cornerLotuses(root,time);
@@ -226,54 +332,7 @@ function border(root,atlas,time){
       glints.push({path,when,j});
     }
   }
-  for(const s of [-1,1]){
-    // Local coordinates: along the margin, then across the printed band.
-    function spray(vertical,length,waves,start,duration){
-      const at=(u,v=0,h=0)=>{
-        const phase=u*waves*PI;
-        const offset=.426+.021*sin(phase)+v;
-        const z=.009+.009*sin(phase)**2+h;
-        return vertical?point(s*offset,.416-length*u,z):point(s*(.42-length*u),-offset,z);
-      };
-      const when=u=>start+duration*u;
-      lightPath(at,when);
-      wire(u=>[at(u),when(u)],waves*14,.0044);
-      for(let j=0;j<waves;j++){
-        const sign=j%2?-1:1;
-        const u=(j+.48)/waves;
-        const startAt=when(u);
-        const rot=vertical?PI-s*sign*.77:s*PI/2-sign*s*.74;
-        const stem=at(u);
-        const size=vertical?.077:.062;
-        frame.add(j%3===1?1:0,stem,size,startAt,.36*cos(rot),-.36*sin(rot),rot);
-        // A gold tendril curls back into each negative space.
-        const curl=f=>{
-          const a=f*PI*1.66, radius=.022*(1-.69*f);
-          return [at(u+radius*sin(a)/length,sign*(radius*cos(a)-.022),.009*f),startAt+.48*f];
-        };
-        wire(curl,30,.0029);
-        const center=curl(1)[0];
-        center.z+=.004;
-        frame.add(j%3===1?3:4,center,j%3===1?.05:.041,startAt+.31,.21,-s*.23,j*.93);
-        if(j%2===0){
-          const r=vertical?PI-s*.34:s*PI/2-s*.38;
-          frame.add(5,at(u+.23/waves,0,.004),size*.85,startAt+.17,.45*cos(r),-.45*sin(r),r);
-        }
-      }
-    }
-    spray(true,.832,8,1.92,2.16);
-    spray(false,.42,4,4.08,1.16);
-    for(const end of [-1,1]){
-      const start=end>0?1.66:3.58;
-      const x=.42*s,y=.416*end;
-      frame.add(3,point(x,y,.029),end>0?.023:.031,start+.73,0,0,s);
-      if(end>0)for(let j=0;j<4;j++){
-        const r=s*(PI/2+.51*(j%2?1:-1));
-        frame.add(j%2?1:5,point(x-s*(.025+j*.032),y,.009),.067,start+.12*j,.13,-s*.36,r);
-      }
-    }
-  }
-  frame.add(3,point(0,-.426,.021),.049,5.18,.21,0,0);
+  sprays(root,art,time,frame,wire,lightPath);
   finish();
   frame.build();
   const stars=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
@@ -299,6 +358,7 @@ function border(root,atlas,time){
   root.add(stars);
   const pose=new T.Object3D();
   return t=>{
+
     glints.forEach(({path,when,j},i)=>{
       const u=((t-when(0)-j*.084)%8.4)/(when(1)-when(0));
       const f=T.MathUtils.clamp(u,0,1)*48,k=Math.min(47,Math.floor(f));
@@ -313,10 +373,10 @@ function border(root,atlas,time){
     stars.instanceMatrix.needsUpdate=true;
   };
 }
-export function createBorder(root,atlas){
+export function createBorder(root,atlas,art){
   atlas.colorSpace=T.SRGBColorSpace;
   atlas.anisotropy=4;
   const time={value:0};
-  const shine=border(root,atlas,time);
+  const shine=border(root,atlas,time,art);
   return seconds=>{time.value=seconds;shine(seconds)};
 }
