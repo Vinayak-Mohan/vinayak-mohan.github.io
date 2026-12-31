@@ -47,22 +47,29 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   // A bounded window of native-size frames for sub-frame scrolling and reversals.
   const decoded = new Map();
   let lastDestination = 0, stride = 1;
-  let motionPosition;
+  let motionPosition, filteredGoal, previousGoal, pace = 0;
   function followSwipe(goal, elapsed) {
-    if (motionPosition === undefined) motionPosition = goal;
-    const dt = elapsed > 80 ? 16.67 : Math.max(0, Math.min(32, elapsed));
-    const gap = goal - motionPosition;
-    // Direct response for fine adjustments, with a little more damping on
-    // large flicks. A reversal follows the same curve from the displayed pose.
-    const distance = Math.abs(gap);
-    const damping = 20 + 62 * Math.min(1, distance / 190);
-    const advance = Math.max(dt * .075, distance * (1 - Math.exp(-dt / damping)));
-    if (distance <= advance + .001) {
-      motionPosition = goal;
-    } else {
-      motionPosition += Math.sign(gap) * advance;
-      schedule();
+    if (motionPosition === undefined) {
+      motionPosition = filteredGoal = previousGoal = goal;
+      pace = 0;
     }
+    // Touch events can arrive in batches. Two short filters distribute the
+    // movement over refreshes without imposing a minimum jump per refresh.
+    const dt = elapsed > 80 ? 16.67 : Math.max(1, Math.min(35, elapsed));
+    const previous = motionPosition;
+    // Average successive samples to cancel the alternating long/short steps
+    // of a 30 Hz input stream on a 60 Hz display. Never coast past a reversal.
+    const bound = value => Math.min(Math.max(previous, goal), Math.max(Math.min(previous, goal), value));
+    const sample = bound((previousGoal + goal) / 2);
+    previousGoal = goal;
+    const alpha = 1 - Math.exp(-dt / 21);
+    filteredGoal = bound(filteredGoal);
+    filteredGoal += (sample - filteredGoal) * alpha;
+    motionPosition += (filteredGoal - previous) * alpha;
+    if (Math.abs(goal - motionPosition) < .04) motionPosition = filteredGoal = goal;
+    else schedule();
+    // Estimate speed in source frames per second, independent of display Hz.
+    pace += (Math.abs(motionPosition - previous) * 1000 / dt - pace) * (1 - Math.exp(-dt / 48));
     return motionPosition;
   }
   const windowSize = 8;
@@ -343,16 +350,18 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     const moving = position !== target * (config.frames - 1);
     // Keep sparse sampling stable across uneven refresh intervals.
     if (!moving) keyOnly = false;
-    else if (step > 0) keyOnly = (lowMemory || slowFrames >= 3) && step >= (keyOnly ? 2 : 3.5);
+    else if (step > 0) keyOnly = (lowMemory || slowFrames >= 3 || keyOnly) && pace >= (keyOnly ? 125 : 220);
     const groups = [center, center + sign];
     if (keyOnly) {
-      groups.push(center + 2 * sign);
+      groups.push(center + 2 * sign, center + 3 * sign);
       if (sign < 0) groups.push(center + 4);
+    } else if (sign < 0) {
+      // Free stale decoder surfaces before asking for earlier frames. Only
+      // the first frame of the higher group can contribute to this blend.
+      if (Math.ceil(position) === center + 4) groups.push(center + 4);
     } else if (lateRefreshes < 3 && !lowMemory) {
       groups.push(center - sign);
       if (step >= 1 && navigator.deviceMemory > 4) groups.push(center + 2 * sign);
-    } else if (sign < 0 && Math.ceil(position) >= center + 4) {
-      groups.push(center + 4);
     }
     const valid = groups.filter(i => i >= 0 && i < config.frames);
     const key = (keyOnly ? 'keys:' : 'all:') + valid.join(',');
@@ -422,8 +431,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     return (goal - frame) * delta >= 0 &&
            (Math.round(destination) - frame) * delta >= 0;
   }
-  // At medium speed a refresh can span two source frames. Sample the
-  // fractional pose from the closest cached pair, limited to 1/16 second.
+  // Blend the nearest available poses, at most one keyframe interval apart.
   function blendMovingPose(position) {
     if (motionPosition === target * (config.frames - 1)) return false;
     let low = -Infinity, high = Infinity;
@@ -455,7 +463,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     } else if (before && after && (needsPaint || playhead.position !== destination)) {
       presentFrame(before, destination, first === second ? null : after);
     } else if (worker && (!before || !after) && destination !== playhead.position) {
-      if ((keyOnly && step >= 4) || !blendMovingPose(destination)) {
+      if (!blendMovingPose(destination)) {
         let closest = playhead.position;
         for (const index of decoded.keys()) {
           if (index > 0 && canPresentPose(index, destination) &&
