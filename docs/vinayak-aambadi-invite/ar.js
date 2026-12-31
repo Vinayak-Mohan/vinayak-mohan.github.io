@@ -1,6 +1,6 @@
 import {createPaperLock} from './ar-paper.js?v=stable14';
 import * as THREE from 'three';
-import {createLetter} from './ar-scene.js?v=arch20';
+import {createLetter} from './ar-scene.js?v=arch21';
 
 
 const video = document.querySelector('#camera');

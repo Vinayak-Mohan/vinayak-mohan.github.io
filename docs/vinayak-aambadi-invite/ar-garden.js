@@ -97,7 +97,7 @@ function cutout(parent,atlas,[x,y,w,h],width,px=.5,py=.5,order=4){
   return obj;
 }
 
-function jewels(stage,atlas,birdArt){
+function jewels(stage,atlas){
   const pivot=new T.Group();
   stage.add(pivot);
   // The eyelet is at (961,123) in the original jewellery atlas.
@@ -128,8 +128,6 @@ function jewels(stage,atlas,birdArt){
     }
   }
   const side=[];
-  birdArt.colorSpace=T.SRGBColorSpace;
-  birdArt.anisotropy=4;
   // Share the jasmine mesh across both swags.
   const bud=cutout(stage,atlas,[746,740,379,366],1);
   stage.remove(bud);
@@ -141,14 +139,8 @@ function jewels(stage,atlas,birdArt){
   let slot=0;
   for(const s of [-1,1]){
     // Anchor the feet to the branch in the arch's local plane.
-    const bird=s<0
-      ? cutout(stage,atlas,[147,134,402,417],.108,.59,.71)
-      : cutout(stage,birdArt,[0,0,1280,384],.175,.62,.79);
-    bird.position.set(s*.253,.383,.03);
-    if(s>0){
-      bird.scale.x=-1;
-      bird.rotation.z=-.53;
-    }
+    const bird=cutout(stage,atlas,[147,134,402,417],.108,.59,.71);
+    bird.visible=false;
     const buds=[];
     for(let i=0;i<=24;i++){
       const f=i/24;
@@ -156,13 +148,22 @@ function jewels(stage,atlas,birdArt){
       garland.setColorAt(slot,new T.Color(red?0xb10b2c:0xffffff));
       buds.push({slot:slot++,f,i,red});
     }
-    side.push({s,buds});
+    side.push({s,bird,buds});
   }
   return t=>{
     const age=Math.max(0,t-5.6);
     charm.material.color.setScalar(1+.28*Math.pow(Math.max(0,cos(t*2.1)),12));
     garland.instanceMatrix.needsUpdate=true;
-    for(const {s,buds} of side){
+    for(const {s,bird,buds} of side){
+      // Wait for the canopy reveal to finish before settling on the branch.
+      const arrival=5.85+(s>0?.32:0);
+      const settle=ease(t,arrival,.82);
+      bird.visible=t>arrival;
+      bird.material.opacity=ease(t,arrival,.52);
+      bird.position.set(s*.253,.383+.048*(1-settle),.03);
+      bird.rotation.z=s*.13*(1-settle);
+      bird.scale.setScalar(.86+.14*settle);
+      bird.scale.x*=-s;
       for(const {slot,f,i,red} of buds){
         const g=ease(t,4.5+f*.98+s*.09,.45);
         const bend=4*f*(1-f);
@@ -190,14 +191,14 @@ function jewels(stage,atlas,birdArt){
   };
 }
 
-export function makeGarden(root,arch,atlas,birdArt){
+export function makeGarden(root,arch,atlas){
   arch.colorSpace=atlas.colorSpace=T.SRGBColorSpace;
   arch.anisotropy=atlas.anisotropy=4;
   const grow=canopy(root,arch);
   const stage=new T.Group();
   stage.position.y=base;stage.rotation.x=lean;
   root.add(stage);
-  const necklace=jewels(stage,atlas,birdArt);
+  const necklace=jewels(stage,atlas);
   const updates=[];
   for(const s of [-1,1]){
     {

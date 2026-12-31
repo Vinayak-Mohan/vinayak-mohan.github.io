@@ -1,6 +1,6 @@
 import {inscription} from './ar-inscription.js?v=arch15';
-import {createBorder} from './ar-botany.js?v=arch20';
-import {makeGarden} from './ar-garden.js?v=arch20';
+import {createBorder} from './ar-botany.js?v=arch21';
+import {makeGarden} from './ar-garden.js?v=arch21';
 import * as THREE from 'three';
 
 const paperHeight = 1262/1280;
@@ -209,9 +209,9 @@ export async function createLetter(parent) {
     document.fonts.load('italic 600 245px "Cormorant Garamond"')
   ]);
   const loader=new THREE.TextureLoader();
-  const [ink,arch,botany,atlas,sprays,birdArt]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-botany.webp','garden-jewels.webp','garden-sprays.webp','garden-songbird.webp'].map(name=>loader.loadAsync('assets/'+name)));
+  const [ink,arch,botany,atlas,sprays]=await Promise.all(['letter-ink.png','garden-arch.webp','garden-botany.webp','garden-jewels.webp','garden-sprays.webp'].map(name=>loader.loadAsync('assets/'+name)));
   const foil=gilding(parent,ink);
-  const garden=makeGarden(parent,arch,atlas,birdArt);
+  const garden=makeGarden(parent,arch,atlas);
   const border=createBorder(parent,botany,sprays);
   await Promise.race([fonts,new Promise(resolve=>setTimeout(resolve,1200))]);
   const lift=inscription(parent);
