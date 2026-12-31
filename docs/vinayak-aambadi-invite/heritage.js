@@ -400,17 +400,25 @@
       }
     }, {threshold:[0, .08]});
     let pageEntrance;
+    let entryTimer;
+    const constrained = navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4;
     function watchPage() {
+      clearTimeout(entryTimer);
       pageEntrance?.disconnect();
       if (reduced.matches) return;
       const threshold = Math.min(1, innerHeight * .5 / section.getBoundingClientRect().height);
+      const begin = () => scenes.forEach(scene => entrances.observe(scene));
       pageEntrance = new IntersectionObserver(entries => {
         for (const entry of entries) {
+          clearTimeout(entryTimer);
           if (!entry.isIntersecting) {
             entrances.disconnect();
             scenes.forEach(reset);
           } else if (entry.intersectionRatio >= threshold) {
-            scenes.forEach(scene => entrances.observe(scene));
+            // Let the garland finish settling before constructing the venue
+            // paths. A quick reversal cancels the work before it starts.
+            if (constrained) entryTimer = setTimeout(begin, 150);
+            else begin();
           }
         }
       }, {threshold:[0, threshold]});
@@ -560,9 +568,46 @@
     let opening=false;
     window.bindInvitationHandle?.({gate,button:seal});
     gate.classList.add('is-ready');
-    if(film && !reduced.matches)window.prepareInvitationFilm?.(film);
+    const entranceReady = film && !reduced.matches ? window.prepareInvitationFilm?.(film) : null;
     const music = document.querySelector('#invitation-music[src]');
     const musicToggle = document.querySelector('.music-toggle');
+    seal.disabled = true;
+    action.setAttribute('role','status');
+    action.textContent = 'Preparing your invitation';
+    hint.textContent = 'Loading the artwork…';
+    const lightData = navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType || '');
+    const images = [...document.querySelectorAll('.invite-gate img, #invitation-content img')];
+    const selected = images.filter(img => !lightData || img.closest('.invite-gate, .cover'));
+    let loaded = 0;
+    const artwork = selected.map(async img => {
+      const first = img.closest('.invite-gate, .cover');
+      img.fetchPriority = first ? 'high' : 'low';
+      img.loading = 'eager';
+      if (first && img.decode) await img.decode().catch(() => {});
+      if (!img.complete) await new Promise(resolve => {
+        img.addEventListener('load', resolve, {once:true});
+        img.addEventListener('error', resolve, {once:true});
+      });
+      loaded++;
+      if (seal.disabled && !opening) hint.textContent = `Loading artwork · ${loaded} of ${selected.length}`;
+    });
+    if (music && !lightData) music.preload = 'auto';
+    const artworkReady = Promise.allSettled(artwork);
+    const unlock = () => {
+      clearTimeout(deadline);
+      if (!seal.disabled || opening) return;
+      action.textContent = 'Open invitation';
+      hint.textContent = 'Tap the handle, or slide right';
+      seal.disabled = false;
+    };
+    // Deferred scripts and the scroll module have registered by this point.
+    const deadline = setTimeout(unlock, 12000);
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Promise.allSettled([artworkReady, document.fonts?.ready]);
+      if (seal.disabled && !opening) hint.textContent = 'Loading the wedding films…';
+      await Promise.allSettled([entranceReady, gate.garlandReady]);
+      unlock();
+    }, {once:true});
     function setMusicMuted(muted) {
       music.muted = muted;
       musicToggle.setAttribute('aria-pressed', String(muted));
@@ -633,7 +678,7 @@
     prepare.unobserve(target);
   }),{rootMargin:'600px 0px'});
   const prepareScenes=()=>document.querySelectorAll('.letter,.memory,.celebrations,.closing').forEach(section=>prepare.observe(section));
-  // Avoid large illustration decodes competing with the entrance film.
+  // Decode later illustrations as their sections approach the viewport.
   if(gate && !gate.hidden)gate.addEventListener('invite-opened',prepareScenes,{once:true});
   else prepareScenes();
 })();

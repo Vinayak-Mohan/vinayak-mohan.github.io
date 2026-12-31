@@ -8,7 +8,7 @@
       gesture=null;
       button.classList.remove('is-held');
       button.style.setProperty('--grip',0);
-      if(!gate.classList.contains('opening'))hint.textContent='Tap the handle, or slide right';
+      if(!button.disabled && !gate.classList.contains('opening'))hint.textContent='Tap the handle, or slide right';
     };
     const position=()=>{
       const phone=matchMedia('(max-width:700px)').matches;

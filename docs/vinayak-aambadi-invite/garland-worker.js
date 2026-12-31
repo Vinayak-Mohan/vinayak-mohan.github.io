@@ -51,10 +51,14 @@ function readFilm(buffer, film) {
 
 let decoder, samples, fps, remaining = 0;
 let requested = [];
+let batch = [];
+let activeStart = -1;
+let keyOnly = false;
 function decodeNext() {
   if (!decoder || remaining || !requested.length) return;
   const start = requested.shift();
-  remaining = Math.min(4, samples.length - start);
+  activeStart = start;
+  remaining = keyOnly ? 1 : Math.min(4, samples.length - start);
   for (let i = start; i < start + remaining; i++) {
     decoder.decode(new EncodedVideoChunk({
       type:i === start ? 'key' : 'delta',
@@ -78,17 +82,28 @@ self.onmessage = async ({data}) => {
       fps = data.film.fps;
       decoder = new VideoDecoder({
         output(frame) {
-          const index = Math.round(frame.timestamp * fps / 1000000);
           remaining--;
-          postMessage({index, frame}, [frame]);
-          if (!remaining) decodeNext();
+          if (data.batchFrames) {
+            batch.push(frame);
+            if (remaining) return;
+            postMessage({start:activeStart, frames:batch}, batch);
+            batch = [];
+          } else {
+            const index = Math.round(frame.timestamp * fps / 1000000);
+            postMessage({start:activeStart, index, frames:[frame]}, [frame]);
+            if (remaining) return;
+          }
+          activeStart = -1;
+          decodeNext();
         },
         error:fail
       });
       decoder.configure(movie.config);
       postMessage({ready:true});
     } else {
-      requested = data.groups;
+      const needsFullGroup = keyOnly && !data.keyOnly;
+      keyOnly = data.keyOnly;
+      requested = data.groups.filter(start => start !== activeStart || needsFullGroup);
       decodeNext();
     }
   } catch { fail(); }

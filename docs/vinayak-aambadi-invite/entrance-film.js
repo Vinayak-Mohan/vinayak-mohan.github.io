@@ -1,4 +1,4 @@
-// Keep the door usable while the selected entrance film buffers.
+// Prepare only the entrance film selected for this screen.
 (() => {
   function buffered(video) {
     if(video.readyState<2 || !Number.isFinite(video.duration)) return false;
@@ -18,7 +18,21 @@
   window.prepareInvitationFilm=video=>{
     if(navigator.connection?.saveData)return;
     video.preload='auto';
-    selectSource(video);
+    if (!selectSource(video) || buffered(video)) return;
+    return new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        video.removeEventListener('progress', check);
+        video.removeEventListener('canplaythrough', done);
+        video.removeEventListener('error', done);
+        resolve();
+      };
+      const check = () => { if (buffered(video)) done(); };
+      const timer = setTimeout(done, 12000);
+      video.addEventListener('progress', check);
+      video.addEventListener('canplaythrough', done);
+      video.addEventListener('error', done);
+    });
   };
   window.playInvitationEntrance=async({gate,reduced,reveal,unlocked})=>{
     const video=gate.querySelector('.entrance-film');

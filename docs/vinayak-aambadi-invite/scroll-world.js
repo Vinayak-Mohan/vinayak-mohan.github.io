@@ -50,7 +50,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   let motionPosition;
   function followSwipe(goal, elapsed) {
     if (motionPosition === undefined) motionPosition = goal;
-    const dt = elapsed > 80 ? 16.67 : Math.max(0, Math.min(40, elapsed));
+    const dt = elapsed > 80 ? 16.67 : Math.max(0, Math.min(32, elapsed));
     const gap = goal - motionPosition;
     // Direct response for fine adjustments, with a little more damping on
     // large flicks. A reversal follows the same curve from the displayed pose.
@@ -108,6 +108,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     }
   }
   function update() {
+    if (!active) return;
     const before = target;
     if (stage.dataset.world === 'page') {
       const range = Math.max(1, document.documentElement.scrollHeight - innerHeight);
@@ -128,8 +129,10 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
         target = clamp((innerHeight - rect.top) / (innerHeight + rect.height));
       }
     }
-    if (target !== before) direction = target > before ? 1 : -1;
-    schedule();
+    if (target !== before) {
+      direction = target > before ? 1 : -1;
+      schedule();
+    }
   }
   function trimCache() {
     if (!playhead || !config) return;
@@ -189,6 +192,14 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   // The 720p film has a keyframe every four frames to bound mobile seek work.
   // One seek in flight, no queue. On completion sample the latest scroll target.
   // The local blob gives the phone random access without network range requests.
+  let preparedFilm;
+  function downloadFilm(src, priority, signal) {
+    return fetch(new URL(src, import.meta.url), {priority, cache:'force-cache', signal})
+      .then(response => {
+        if (!response.ok) throw Error('Film unavailable');
+        return response.blob();
+      });
+  }
   async function attachVideo(film, generation) {
     const player = document.createElement('video');
     player.muted = true;
@@ -196,11 +207,10 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     player.preload = 'auto';
     if (!player.canPlayType('video/mp4; codecs="avc1.64001f"')) return;
     filmController = new AbortController();
-    const response = await fetch(new URL(film.video.src, import.meta.url), {
-      priority:'high', cache:'force-cache', signal:filmController.signal
-    });
-    if (!response.ok) throw Error('Film unavailable');
-    const blob = await response.blob();
+    const warm = preparedFilm;
+    preparedFilm = undefined;
+    const blob = warm?.src === film.video.src ? await warm.download :
+      await downloadFilm(film.video.src, 'high', filmController.signal);
     if (generation !== epoch) return;
     video = player;
     const useSheets = () => {
@@ -265,13 +275,17 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   let worker, watchdog, lastRequest = '';
   let wanted = new Set();
   let lateRefreshes = 0;
-  const lowMemory = navigator.deviceMemory <= 4;
+  const lowMemory = navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4;
+  let keyOnly = false;
+  let slowFrames = 0;
   function stopWorker() {
     clearTimeout(watchdog);
     watchdog = 0;
     worker?.terminate();
     worker = undefined;
     lastRequest = '';
+    keyOnly = false;
+    slowFrames = 0;
     lateRefreshes = 0;
     wanted.clear();
     for (const frame of decoded.values()) frame.close();
@@ -284,32 +298,39 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       if (debug) canvas.dataset.decoder = 'native';
       player.src = URL.createObjectURL(blob);
     };
-    worker = new Worker(new URL('./garland-worker.js?v=1', import.meta.url));
+    worker = new Worker(new URL('./garland-worker.js?v=2', import.meta.url));
     const current = worker;
     worker.onerror = fallback;
     worker.onmessage = ({data}) => {
-      if (worker !== current) { data.frame?.close(); return; }
+      if (worker !== current) {
+        data.frames?.forEach(close);
+        return;
+      }
       if (data.failed) return fallback();
       if (data.ready) {
         if (debug) canvas.dataset.decoder = 'worker';
         schedule();
         return;
       }
-      const {index, frame} = data;
-      if (frame.displayWidth !== film.plate.width || frame.displayHeight !== film.plate.height) {
-        frame.close();
+      const {start, frames} = data;
+      if (frames.some(frame => frame.displayWidth !== film.plate.width || frame.displayHeight !== film.plate.height)) {
+        frames.forEach(close);
         return fallback();
       }
-      if (!wanted.has(index - index % 4) || decoded.has(index)) {
-        frame.close();
+      if (!wanted.has(start)) {
+        frames.forEach(close);
         return;
       }
-      decoded.set(index, frame);
+      frames.forEach((frame, offset) => {
+        const index = data.index ?? start + offset;
+        if (decoded.has(index)) frame.close();
+        else decoded.set(index, frame);
+      });
       clearTimeout(watchdog);
       watchdog = 0;
-      schedule();
+      if (needsPaint || playhead.position !== lastDestination) schedule();
     };
-    worker.postMessage({blob, film:film.video});
+    worker.postMessage({blob, film:film.video, batchFrames:lowMemory});
   }
 
   function prepareFrames(position, step) {
@@ -317,15 +338,24 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     const sign = direction * 4;
     // Reduce speculative decoding under pressure. Always include the group
     // containing the upper neighbour, even when scrubbing backwards.
+    // When swiping quickly on constrained devices, request only independently
+    // decodable poses. Return to all four samples as the gesture slows.
+    const moving = position !== target * (config.frames - 1);
+    // Keep sparse sampling stable across uneven refresh intervals.
+    if (!moving) keyOnly = false;
+    else if (step > 0) keyOnly = (lowMemory || slowFrames >= 3) && step >= (keyOnly ? 2 : 3.5);
     const groups = [center, center + sign];
-    if (lateRefreshes < 3 && !lowMemory) {
+    if (keyOnly) {
+      groups.push(center + 2 * sign);
+      if (sign < 0) groups.push(center + 4);
+    } else if (lateRefreshes < 3 && !lowMemory) {
       groups.push(center - sign);
       if (step >= 1 && navigator.deviceMemory > 4) groups.push(center + 2 * sign);
     } else if (sign < 0 && Math.ceil(position) >= center + 4) {
       groups.push(center + 4);
     }
     const valid = groups.filter(i => i >= 0 && i < config.frames);
-    const key = valid.join(',');
+    const key = (keyOnly ? 'keys:' : 'all:') + valid.join(',');
     if (key !== lastRequest) {
       wanted = new Set(valid);
       for (const [index, frame] of decoded) {
@@ -335,15 +365,16 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
         }
       }
       const missing = valid.filter(start => {
+        if (keyOnly) return !decoded.has(start);
         for (let i = start; i < Math.min(start + 4, config.frames); i++) {
           if (!decoded.has(i)) return true;
         }
         return false;
       });
-      worker.postMessage({groups:missing});
+      worker.postMessage({groups:missing, keyOnly});
       lastRequest = key;
     }
-    if (decoded.has(Math.floor(position)) && decoded.has(Math.ceil(position))) {
+    if (keyOnly ? decoded.has(center) : decoded.has(Math.floor(position)) && decoded.has(Math.ceil(position))) {
       clearTimeout(watchdog);
       watchdog = 0;
     } else if (!watchdog) {
@@ -376,9 +407,9 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     }
     playhead.commit(position);
     needsPaint = false;
-    stage.classList.add('world-painted');
-    canvas.dataset.frame = String(Math.round(position));
+    if (!stage.classList.contains('world-painted')) stage.classList.add('world-painted');
     if (debug) {
+      canvas.dataset.frame = String(Math.round(position));
       canvas.dataset.detail = 'full';
       canvas.dataset.position = String(position);
     }
@@ -400,7 +431,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       if (index <= position && index > low) low = index;
       if (index >= position && index < high) high = index;
     }
-    if (high - low > 3 || high === low) return false;
+    if (high - low > (keyOnly ? 4 : 3) || high === low) return false;
     presentFrame(decoded.get(low), position, decoded.get(high), (position - low) / (high - low));
     return true;
   }
@@ -424,7 +455,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     } else if (before && after && (needsPaint || playhead.position !== destination)) {
       presentFrame(before, destination, first === second ? null : after);
     } else if (worker && (!before || !after) && destination !== playhead.position) {
-      if (!blendMovingPose(destination)) {
+      if ((keyOnly && step >= 4) || !blendMovingPose(destination)) {
         let closest = playhead.position;
         for (const index of decoded.keys()) {
           if (index > 0 && canPresentPose(index, destination) &&
@@ -531,6 +562,9 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     const goal = target*(config.frames-1);
     const destination = layered ? followSwipe(goal, elapsed) : goal;
     if (debug && layered) canvas.dataset.goal = goal.toFixed(3);
+    if (worker && destination !== lastDestination) {
+      slowFrames = Math.max(0, Math.min(8, slowFrames + (elapsed > 24 && elapsed < 100 ? 1 : -1)));
+    }
     if (video) return scrubVideo(destination);
     const travelDirection = Math.sign(destination-playhead.position) || direction;
     const currentSheet = Math.floor(destination/config.perSheet);
@@ -622,6 +656,18 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
   }, {rootMargin:layered?'1700px 0px':'250px 0px'});
   const gate = document.querySelector('.invite-gate');
   if (layered && gate && !gate.hidden) {
+    // Keep the compressed film until the chapter needs it. The worker and
+    // decoded frames can wait until the entrance has finished playing.
+    if (!preference.matches) {
+      gate.garlandReady = manifestAt(stage.dataset.manifest).then(manifest => {
+        const film = phone.matches ? manifest.mobile : manifest.desktop;
+        if (!film.video || preference.matches) return;
+        const src = film.video.src;
+        const download = downloadFilm(src, 'low');
+        preparedFilm = {src, download};
+        return download.then(() => undefined);
+      }).catch(() => { preparedFilm = undefined; });
+    }
     gate.addEventListener('invite-opened', () => visibility.observe(stage), {once:true});
   } else visibility.observe(stage);
   addEventListener('scroll', update, {passive:true});
@@ -631,7 +677,7 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
     lastWidth = innerWidth; measure(); update(); schedule();
   }, {passive:true});
   phone.addEventListener('change', () => {if (active) configure(true); else {release(); playhead = undefined;}});
-  document.addEventListener('visibilitychange', () => {if (!document.hidden) {last = 0; motionPosition = undefined; update();}});
+  document.addEventListener('visibilitychange', () => {if (!document.hidden) {last = 0; motionPosition = undefined; update(); schedule();}});
   preference.addEventListener('change', () => {
     if (preference.matches) {release(); stage.classList.remove('world-painted');}
     else if (active) configure();
