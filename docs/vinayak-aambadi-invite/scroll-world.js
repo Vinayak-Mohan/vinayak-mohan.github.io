@@ -252,9 +252,106 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       }
       schedule();
     };
+    if (window.VideoDecoder && window.Worker) {
+      try {
+        startWorker(player, blob, film);
+        return;
+      } catch {
+        if (worker) stopWorker();
+      }
+    }
     player.src = URL.createObjectURL(blob);
   }
+  let worker, watchdog, lastRequest = '';
+  let wanted = new Set();
+  let lateRefreshes = 0;
+  const lowMemory = navigator.deviceMemory <= 4;
+  function stopWorker() {
+    clearTimeout(watchdog);
+    watchdog = 0;
+    worker?.terminate();
+    worker = undefined;
+    lastRequest = '';
+    lateRefreshes = 0;
+    wanted.clear();
+    for (const frame of decoded.values()) frame.close();
+    decoded.clear();
+  }
+  function startWorker(player, blob, film) {
+    const fallback = () => {
+      if (video !== player || !worker) return;
+      stopWorker();
+      if (debug) canvas.dataset.decoder = 'native';
+      player.src = URL.createObjectURL(blob);
+    };
+    worker = new Worker(new URL('./garland-worker.js?v=1', import.meta.url));
+    const current = worker;
+    worker.onerror = fallback;
+    worker.onmessage = ({data}) => {
+      if (worker !== current) { data.frame?.close(); return; }
+      if (data.failed) return fallback();
+      if (data.ready) {
+        if (debug) canvas.dataset.decoder = 'worker';
+        schedule();
+        return;
+      }
+      const {index, frame} = data;
+      if (frame.displayWidth !== film.plate.width || frame.displayHeight !== film.plate.height) {
+        frame.close();
+        return fallback();
+      }
+      if (!wanted.has(index - index % 4) || decoded.has(index)) {
+        frame.close();
+        return;
+      }
+      decoded.set(index, frame);
+      clearTimeout(watchdog);
+      watchdog = 0;
+      schedule();
+    };
+    worker.postMessage({blob, film:film.video});
+  }
+
+  function prepareFrames(position, step) {
+    const center = Math.floor(position / 4) * 4;
+    const sign = direction * 4;
+    // Reduce speculative decoding under pressure. Always include the group
+    // containing the upper neighbour, even when scrubbing backwards.
+    const groups = [center, center + sign];
+    if (lateRefreshes < 3 && !lowMemory) {
+      groups.push(center - sign);
+      if (step >= 1 && navigator.deviceMemory > 4) groups.push(center + 2 * sign);
+    } else if (sign < 0 && Math.ceil(position) >= center + 4) {
+      groups.push(center + 4);
+    }
+    const valid = groups.filter(i => i >= 0 && i < config.frames);
+    const key = valid.join(',');
+    if (key !== lastRequest) {
+      wanted = new Set(valid);
+      for (const [index, frame] of decoded) {
+        if (!wanted.has(index - index % 4)) {
+          frame.close();
+          decoded.delete(index);
+        }
+      }
+      const missing = valid.filter(start => {
+        for (let i = start; i < Math.min(start + 4, config.frames); i++) {
+          if (!decoded.has(i)) return true;
+        }
+        return false;
+      });
+      worker.postMessage({groups:missing});
+      lastRequest = key;
+    }
+    if (decoded.has(Math.floor(position)) && decoded.has(Math.ceil(position))) {
+      clearTimeout(watchdog);
+      watchdog = 0;
+    } else if (!watchdog) {
+      watchdog = setTimeout(worker.onerror, 1200);
+    }
+  }
   function detachVideo() {
+    if (worker) stopWorker();
     filmController?.abort();
     filmController = undefined;
     if (video) {
@@ -326,9 +423,25 @@ if (!economical) document.querySelectorAll('.scroll-world[data-manifest]').forEa
       needsPaint = false;
     } else if (before && after && (needsPaint || playhead.position !== destination)) {
       presentFrame(before, destination, first === second ? null : after);
+    } else if (worker && (!before || !after) && destination !== playhead.position) {
+      if (!blendMovingPose(destination)) {
+        let closest = playhead.position;
+        for (const index of decoded.keys()) {
+          if (index > 0 && canPresentPose(index, destination) &&
+              Math.abs(index - destination) < Math.abs(closest - destination)) closest = index;
+        }
+        if (closest !== playhead.position) presentFrame(decoded.get(closest), closest);
+      }
     } else if ((!before || !after) && decoded.has(nearest) && canPresentPose(nearest, destination) &&
                (needsPaint || Math.abs(destination-nearest) < Math.abs(destination-playhead.position))) {
       presentFrame(decoded.get(nearest), nearest);
+    }
+    if (worker) {
+      if (step > 0) {
+        lateRefreshes = Math.max(0, Math.min(6, lateRefreshes + (before && after ? -1 : 1)));
+      }
+      prepareFrames(destination, step);
+      return;
     }
     if (video.seeking || video.readyState < 2) return;
     // First get the precise scroll position. During a fling look ahead by
